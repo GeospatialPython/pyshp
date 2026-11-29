@@ -315,6 +315,7 @@ shapeType Point do not have a bounding box 'bbox'.
 	'points'
 	'points_2D'
 	'points_3D'
+	'record_number'
 	'shapeType'
 	'shapeTypeName'
 	'write_to_byte_stream'
