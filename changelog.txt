@@ -1,3 +1,9 @@
+VERSION 3.1.10
+2026-11-29
+	* DbfReader and ShxReader can analyse deleted records and lazily deleted shapes, respectively
+	* Added license, and PyPi version + downloads status badges (@fizzahussain)
+	* Test fewer Python versions on MacOS due to low runner availability (highest and lowest supported CPythons only)
+
 VERSION 3.1.9
 2026-11-16
 	* Write EOF byte after .dbf file body, but only logger.info it if it's missing (PyShp has never written them until now).  Raises if strict=True.
