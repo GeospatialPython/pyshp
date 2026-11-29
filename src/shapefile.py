@@ -3076,10 +3076,7 @@ class DbfReader(_HasExitStack):
             )
 
     def __len__(self) -> int:
-        """Returns the number of records in the .dbf file
-        (the value declared in the header, verified
-        against the actual file size and other metadata).
-        """
+        """Returns the number of records in the .dbf file."""
         return self.numRecords
 
     def _dbfHeader(self) -> None:
@@ -3249,8 +3246,7 @@ class DbfReader(_HasExitStack):
         namedtuples 'fieldTuples', a record name-index dict 'recLookup', and a Struct
         instance 'recStruct' for unpacking these fields.
 
-        Unless 'ignore_deletion_flag' is True, None is returned for 'deleted'
-        records (those with their deletion flag marked).
+        None is returned for 'deleted' records (those with their deletion flag marked).
         """
         # The only format chars from self._record_fmt, in recStruct from _record_fields,
         # are s and x (ascii encoded str and pad byte) so everything in recordContents is bytes
@@ -4431,7 +4427,6 @@ class Reader(_HasExitStack):
         self,
         fields: list[str] | None = None,
         bbox: BBox | None = None,
-        _skip_shapes_with_deletion_flags_set: bool = False,
     ) -> Iterator[ShapeRecord]:
         """Returns a generator of combination geometry/attribute records for
         all records in a shapefile.
@@ -4443,13 +4438,8 @@ class Reader(_HasExitStack):
         if bbox is None:
             # iterate through all shapes and records
             for shape, record in zip(
-                self.iterShapes(),
-                self.dbf_reader.iterRecords(
-                    fields=fields, deleted_as_None=_skip_shapes_with_deletion_flags_set
-                ),
+                self.iterShapes(), self.dbf_reader.iterRecords(fields=fields)
             ):
-                if record is None:
-                    continue
                 yield ShapeRecord(shape=shape, record=record)
         else:
             # Only yield ShapeRecords whose shape.bbox overlaps with bbox.
@@ -4460,23 +4450,14 @@ class Reader(_HasExitStack):
                 if shape:
                     if shape.oid - 1 != last_oid:
                         self.dbf_reader.seek_to_rec(index=shape.oid)
-                    # else we didn't skip any shapes since the last one,
-                    # and we can avoid an extra seek.
-
-                    last_oid = shape.oid
 
                     record = self.dbf_reader._record(
                         fieldTuples=fieldTuples,
                         recLookup=recLookup,
                         recStruct=recStruct,
                         oid=shape.oid,
-                        ignore_deletion_flag=False,
                     )
-
-                    if _skip_shapes_with_deletion_flags_set and (
-                        record is None or record.deletion_flag != b" "
-                    ):
-                        continue
+                    last_oid = shape.oid
 
                     yield ShapeRecord(shape=shape, record=record)
 
