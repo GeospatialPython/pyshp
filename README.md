@@ -11,8 +11,8 @@ The Python Shapefile Library (PyShp) reads and writes ESRI Shapefiles in pure Py
 
 - **Author**: [Joel Lawhead](https://github.com/GeospatialPython)
 - **Maintainers**: [James Parrott](https://github.com/JamesParrott) & [Karim Bahgat](https://github.com/karimbahgat)
-- **Version**: 3.1.9
-- **Date**: 16th Nov 2026
+- **Version**: 3.1.10
+- **Date**: 29th Nov 2026
 - **License**: [MIT](https://github.com/GeospatialPython/pyshp/blob/master/LICENSE.TXT)
 
 ## Contents
@@ -97,15 +97,17 @@ part of your geospatial project.
 # Recent version Changes
 See also the Older version Changes section below
 
+## 3.1.10
+### Features
+ - DbfReader and ShxReader can analyse deleted records and lazily deleted shapes, respectively
+### Docs
+ - Added license, and PyPi version + downloads status badges (@fizzahussain)
+### Testing
+ - Test fewer Python versions on MacOS due to low runner availability (highest and lowest supported CPythons only)
+
 ## 3.1.9
 ### Bug fix
  - Write EOF byte after .dbf file body, but only logger.info it if it's missing (PyShp has never written them until now).  Raises if strict=True.
-
-## 3.1.8
-### Internal code improvements
- - Avoid unnecessary seeks in Reader.iterShapeRecords with a bbox.
- - Removed lots of deletion field checks (prefer dbfReader.data_fields).
- - Replace two while loops with simpler alternatives.
 
 
 # The Basics
@@ -315,6 +317,7 @@ shapeType Point do not have a bounding box 'bbox'.
 	'points'
 	'points_2D'
 	'points_3D'
+	'record_number'
 	'shapeType'
 	'shapeTypeName'
 	'write_to_byte_stream'
@@ -1517,6 +1520,12 @@ Zac Miller
 ```
 
 # Older version changes
+
+## 3.1.8
+### Internal code improvements
+ - Avoid unnecessary seeks in Reader.iterShapeRecords with a bbox.
+ - Removed lots of deletion field checks (prefer dbfReader.data_fields).
+ - Replace two while loops with simpler alternatives.
 
 ## 3.1.7
 ### Bug fix

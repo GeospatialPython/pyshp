@@ -8,7 +8,7 @@ Compatible with Python versions >=3.9
 
 from __future__ import annotations
 
-__version__ = "3.1.9"
+__version__ = "3.1.10"
 
 import array
 import functools
@@ -1216,6 +1216,7 @@ class CanHaveBboxNoLinesKwargs(TypedDict, total=False):
     z: Sequence[float] | None
     mbox: MBox | None
     zbox: ZBox | None
+    record_number: int | None
 
 
 class Shape:
@@ -1233,6 +1234,7 @@ class Shape:
         bbox: BBox | None = None,
         mbox: MBox | None = None,
         zbox: ZBox | None = None,
+        record_number: int | None = None,
     ):
         """Stores the geometry of the different shape types
         specified in the Shapefile spec. Shape types are
@@ -1372,6 +1374,8 @@ class Shape:
             self.zbox: ZBox = zbox
         elif zs_found:
             self.zbox = self._zbox_from_zs()
+
+        self.record_number = record_number
 
     @property
     def oid(self) -> int:
@@ -1611,8 +1615,9 @@ class NullShape(Shape):
     def __init__(
         self,
         oid: int | None = None,
+        record_number: int | None = None,
     ):
-        Shape.__init__(self, shapeType=NULL, oid=oid)
+        Shape.__init__(self, shapeType=NULL, oid=oid, record_number=record_number)
 
     @staticmethod
     def from_byte_stream(
@@ -1621,6 +1626,7 @@ class NullShape(Shape):
         next_shape_pos: int,
         oid: int | None = None,
         bbox: BBox | None = None,
+        record_number: int | None = None,
     ) -> NullShape:
         """In the ESRI spec, Null shapes are defined in .shp files
         entirely by a single integer encoding shape type 0
@@ -1628,7 +1634,7 @@ class NullShape(Shape):
         record header code).
         """
         # Shape.__init__ sets self.points = points or []
-        return NullShape(oid=oid)
+        return NullShape(oid=oid, record_number=record_number)
 
     @staticmethod
     def write_to_byte_stream(
@@ -1719,10 +1725,11 @@ class _CanHaveBBox(Shape):
         next_shape_pos: int,
         oid: int | None = None,
         bbox: BBox | None = None,
+        record_number: int | None = None,
     ) -> Shape | None:
         ShapeClass = cast(type[_CanHaveBBox], SHAPE_CLASS_FROM_SHAPETYPE[shapeType])
 
-        kwargs: CanHaveBboxNoLinesKwargs = {"oid": oid}  # "shapeType": shapeType}
+        kwargs: CanHaveBboxNoLinesKwargs = {"oid": oid, "record_number": record_number}
         kwargs["bbox"] = shape_bbox = cls._read_bbox_from_byte_stream(b_io)
 
         # if bbox specified and no overlap, skip this shape
@@ -1861,8 +1868,9 @@ class Point(Shape):
         x: float,
         y: float,
         oid: int | None = None,
+        record_number: int | None = None,
     ):
-        Shape.__init__(self, points=[(x, y)], oid=oid)
+        Shape.__init__(self, points=[(x, y)], oid=oid, record_number=record_number)
 
     @staticmethod
     def _x_y_from_byte_stream(b_io: ReadableBinStream) -> tuple[float, float]:
@@ -1889,6 +1897,7 @@ class Point(Shape):
         next_shape_pos: int,
         oid: int | None = None,
         bbox: BBox | None = None,
+        record_number: int | None = None,
     ) -> Shape | None:
         x, y = cls._x_y_from_byte_stream(b_io)
 
@@ -1898,7 +1907,7 @@ class Point(Shape):
             if not bbox_overlap(bbox, BBox(x, y, x, y)):
                 return None
         elif shapeType == POINT:
-            return Point(x=x, y=y, oid=oid)
+            return Point(x=x, y=y, oid=oid, record_number=record_number)
 
         if shapeType == POINTZ:
             z = PointZ._read_single_point_zs_from_byte_stream(b_io)[0]
@@ -1906,9 +1915,9 @@ class Point(Shape):
         m = PointM._read_single_point_ms_from_byte_stream(b_io, next_shape_pos)[0]
 
         if shapeType == POINTZ:
-            return PointZ(x=x, y=y, z=z, m=m, oid=oid)
+            return PointZ(x=x, y=y, z=z, m=m, oid=oid, record_number=record_number)
 
-        return PointM(x=x, y=y, m=m, oid=oid)
+        return PointM(x=x, y=y, m=m, oid=oid, record_number=record_number)
         # return Shape(shapeType=shapeType, points=[(x, y)], z=zs, m=ms, oid=oid)
 
     @staticmethod
@@ -1919,11 +1928,11 @@ class Point(Shape):
 
         # Write a single Z value
         if s.shapeType in PointZ_shapeTypes:
-            n += PointZ._write_single_point_z_to_byte_stream(b_io, cast(PointZ, s), i)
+            n += PointZ._write_single_z_value_to_byte_stream(b_io, cast(PointZ, s), i)
 
         # Write a single M value
         if s.shapeType in PointM_shapeTypes:
-            n += PointM._write_single_point_m_to_byte_stream(b_io, cast(PointM, s), i)
+            n += PointM._write_single_m_value_to_byte_stream(b_io, cast(PointM, s), i)
 
         return n
 
@@ -1940,6 +1949,7 @@ class Polyline(_CanHaveParts):
         parts: list[int] | None = None,
         bbox: BBox | None = None,
         oid: int | None = None,
+        record_number: int | None = None,
     ):
         if args:
             if lines:
@@ -1957,6 +1967,7 @@ class Polyline(_CanHaveParts):
             parts=parts,
             bbox=bbox,
             oid=oid,
+            record_number=record_number,
         )
 
 
@@ -1972,6 +1983,7 @@ class Polygon(_CanHaveParts):
         points: PointsT | None = None,
         bbox: BBox | None = None,
         oid: int | None = None,
+        record_number: int | None = None,
     ):
         lines = list(args) if args else lines
         Shape.__init__(
@@ -1981,6 +1993,7 @@ class Polygon(_CanHaveParts):
             parts=parts,
             bbox=bbox,
             oid=oid,
+            record_number=record_number,
         )
 
 
@@ -1994,6 +2007,7 @@ class MultiPoint(_CanHaveBBox):
         points: PointsT | None = None,
         bbox: BBox | None = None,
         oid: int | None = None,
+        record_number: int | None = None,
     ):
         if args:
             if points:
@@ -2006,10 +2020,7 @@ class MultiPoint(_CanHaveBBox):
                 )
             points = list(args)
         Shape.__init__(
-            self,
-            points=points,
-            bbox=bbox,
-            oid=oid,
+            self, points=points, bbox=bbox, oid=oid, record_number=record_number
         )
 
 
@@ -2142,6 +2153,7 @@ class MultiPatch(_HasM, _HasZ, _CanHaveParts):
         mbox: MBox | None = None,
         zbox: ZBox | None = None,
         oid: int | None = None,
+        record_number: int | None = None,
     ):
         if args:
             if lines:
@@ -2164,6 +2176,7 @@ class MultiPatch(_HasM, _HasZ, _CanHaveParts):
             zbox=zbox,
             mbox=mbox,
             oid=oid,
+            record_number=record_number,
         )
 
     @staticmethod
@@ -2189,8 +2202,11 @@ class PointM(Point):
         # PyShp encodes None m values as NODATA
         m: float | None = None,
         oid: int | None = None,
+        record_number: int | None = None,
     ):
-        Shape.__init__(self, points=[(x, y)], m=(m,), oid=oid)
+        Shape.__init__(
+            self, points=[(x, y)], m=(m,), oid=oid, record_number=record_number
+        )
 
     @staticmethod
     def _read_single_point_ms_from_byte_stream(
@@ -2207,7 +2223,7 @@ class PointM(Point):
             return (None,)
 
     @staticmethod
-    def _write_single_point_m_to_byte_stream(
+    def _write_single_m_value_to_byte_stream(
         b_io: WriteableBinStream, s: PointM, i: int
     ) -> int:
 
@@ -2237,6 +2253,7 @@ class PolylineM(Polyline, _HasM):
         bbox: BBox | None = None,
         mbox: MBox | None = None,
         oid: int | None = None,
+        record_number: int | None = None,
     ):
         if args:
             if lines:
@@ -2256,6 +2273,7 @@ class PolylineM(Polyline, _HasM):
             bbox=bbox,
             mbox=mbox,
             oid=oid,
+            record_number=record_number,
         )
 
 
@@ -2273,6 +2291,7 @@ class PolygonM(Polygon, _HasM):
         bbox: BBox | None = None,
         mbox: MBox | None = None,
         oid: int | None = None,
+        record_number: int | None = None,
     ):
         if args:
             if lines:
@@ -2292,6 +2311,7 @@ class PolygonM(Polygon, _HasM):
             bbox=bbox,
             mbox=mbox,
             oid=oid,
+            record_number=record_number,
         )
 
 
@@ -2307,6 +2327,7 @@ class MultiPointM(MultiPoint, _HasM):
         bbox: BBox | None = None,
         mbox: MBox | None = None,
         oid: int | None = None,
+        record_number: int | None = None,
     ):
         if args:
             if points:
@@ -2325,6 +2346,7 @@ class MultiPointM(MultiPoint, _HasM):
             bbox=bbox,
             mbox=mbox,
             oid=oid,
+            record_number=record_number,
         )
 
 
@@ -2339,8 +2361,11 @@ class PointZ(PointM):
         z: float = 0.0,
         m: float | None = None,
         oid: int | None = None,
+        record_number: int | None = None,
     ):
-        Shape.__init__(self, points=[(x, y)], z=(z,), m=(m,), oid=oid)
+        Shape.__init__(
+            self, points=[(x, y)], z=(z,), m=(m,), oid=oid, record_number=record_number
+        )
 
     # same default as in Writer._shp_record (if s.shapeType == 11:)
     z: Sequence[float] = (0.0,)
@@ -2350,7 +2375,7 @@ class PointZ(PointM):
         return unpack("<d", b_io.read(8))
 
     @staticmethod
-    def _write_single_point_z_to_byte_stream(
+    def _write_single_z_value_to_byte_stream(
         b_io: WriteableBinStream, s: PointZ, i: int
     ) -> int:
         # Note: missing z values are autoset to 0, but not sure if this is ideal.
@@ -2379,6 +2404,7 @@ class PolylineZ(PolylineM, _HasZ):
         mbox: MBox | None = None,
         zbox: ZBox | None = None,
         oid: int | None = None,
+        record_number: int | None = None,
     ):
         if args:
             if lines:
@@ -2400,6 +2426,7 @@ class PolylineZ(PolylineM, _HasZ):
             zbox=zbox,
             mbox=mbox,
             oid=oid,
+            record_number=record_number,
         )
 
 
@@ -2419,6 +2446,7 @@ class PolygonZ(PolygonM, _HasZ):
         mbox: MBox | None = None,
         zbox: ZBox | None = None,
         oid: int | None = None,
+        record_number: int | None = None,
     ):
         if args:
             if lines:
@@ -2440,6 +2468,7 @@ class PolygonZ(PolygonM, _HasZ):
             mbox=mbox,
             zbox=zbox,
             oid=oid,
+            record_number=record_number,
         )
 
 
@@ -2457,6 +2486,7 @@ class MultiPointZ(MultiPointM, _HasZ):
         mbox: MBox | None = None,
         zbox: ZBox | None = None,
         oid: int | None = None,
+        record_number: int | None = None,
     ):
         if args:
             if points:
@@ -2477,6 +2507,7 @@ class MultiPointZ(MultiPointM, _HasZ):
             zbox=zbox,
             mbox=mbox,
             oid=oid,
+            record_number=record_number,
         )
 
 
@@ -3548,7 +3579,10 @@ class ShxReader(_HasExitStack):
         return self._shape_lengths_B
 
 
-ShapeHeaderInfoT = tuple[int, int, int]
+class ShapeHeaderInfoT(NamedTuple):
+    offset: int
+    length_B: int
+    record_number: int
 
 
 class ShpReader(_HasExitStack):
@@ -3610,9 +3644,9 @@ class ShpReader(_HasExitStack):
                     f" and non-positive shape record length: {recLength_16bw} (16 bit words)"
                 )
             shp_length_B = 2 * recLength_16bw
-            shape_header_data = header_pos, shp_length_B, recNum
-            self.headers_cache.append(shape_header_data)
-            yield shape_header_data
+            header_info = ShapeHeaderInfoT(header_pos, shp_length_B, recNum)
+            self.headers_cache.append(header_info)
+            yield header_info
 
             # Calculate next shape header position
             header_pos += 8 + shp_length_B
@@ -3642,6 +3676,7 @@ class ShpReader(_HasExitStack):
         offset: int | None = None,
         shape_len_B: int | None = None,
         bbox: BBox | None = None,
+        record_number: int | None = None,
     ) -> Shape | None:
         """Returns the Shape at a given index, or None if it is outside the
         specified bbox.  If a corresponding .shx file is available, it
@@ -3651,10 +3686,12 @@ class ShpReader(_HasExitStack):
         cached in memory.
         """
         if offset is None or shape_len_B is None:
-            offset, shape_len_B, _recNum = self.shape_header(index)
+            offset, shape_len_B, record_number = self.shape_header(index)
         # Seek to 8B after the offset (past the shape's 8 byte header).
         self.file.seek(offset + 8)
-        shape = self._shape(shape_len_B=shape_len_B, oid=index, bbox=bbox)
+        shape = self._shape(
+            shape_len_B=shape_len_B, oid=index, bbox=bbox, record_number=record_number
+        )
         return shape
 
     def _shape(
@@ -3662,6 +3699,7 @@ class ShpReader(_HasExitStack):
         shape_len_B: int,  # Excluding header
         oid: int | None = None,
         bbox: BBox | None = None,
+        record_number: int | None = None,
     ) -> Shape | None:
         """Returns geometry for a single shape (or None if
         it is outside the specified bbox).
@@ -3694,6 +3732,7 @@ class ShpReader(_HasExitStack):
             next_shape_pos=shape_len_B,
             oid=oid,
             bbox=bbox,
+            record_number=record_number,
         )
 
         return shape
@@ -3748,9 +3787,11 @@ class ShpReader(_HasExitStack):
         # No shx file, unknown nr of shapes
         # Instead iterate until reach end of file
         # Calculate the offset indices during iteration
-        for i, (pos, shape_len_B, _recNum) in enumerate(self.headers_gen()):
+        for i, (pos, shape_len_B, recNum) in enumerate(self.headers_gen()):
             self.file.seek(pos + 8)  # Skip the shape's 8 byte header
-            shape = self._shape(shape_len_B=shape_len_B, oid=i, bbox=bbox)
+            shape = self._shape(
+                shape_len_B=shape_len_B, oid=i, bbox=bbox, record_number=recNum
+            )
             # # pos = self.file.tell()
             # pos += num_bytes
             n += 1

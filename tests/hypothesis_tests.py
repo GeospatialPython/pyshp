@@ -489,20 +489,20 @@ def _assert_reader_matches_expected_shapes(r, code_ex, expected_shapes):
         # is not currently encoded (as we'd have to resort the entire Shapefile after each shape)
         assert actual.parts == expected.parts, f"{type(actual.parts)=}, {type(expected.parts)=}"
 
-        if (m := getattr(actual, "m", None)):
-            assert m == expected.m, f"{type(m)=}, {type(expected.m)=}"
+        if (m := getattr(expected, "m", None)):
+            assert actual.m == m, f"{type(actual.m)=}, expected {type(m)=}"
         else:
-            assert not hasattr(expected, "m")
+            assert not hasattr(actual, "m")
 
-        if (z := getattr(actual, "z", None)):
-            assert z == expected.z, f"{type(z)=}, {type(expected.z)=}"
+        if (z := getattr(expected, "z", None)):
+            assert actual.z == z, f"{type(actual.z)=}, expected {type(z)=}"
         else:
-            assert not hasattr(expected, "z")
+            assert not hasattr(actual, "z")
 
-        if (partTypes := getattr(actual, "partTypes", None)):
-            assert actual.partTypes == expected.partTypes, f"{type(actual.partTypes)=}, {type(expected.partTypes)=}"
+        if (partTypes := getattr(expected, "partTypes", None)):
+            assert actual.partTypes == partTypes, f"{type(actual.partTypes)=}, expected {type(partTypes)=}"
         else:
-            assert not hasattr(expected, "partTypes")
+            assert not hasattr(actual, "partTypes")
 
 @pytest.mark.hypothesis
 @given(codes_and_shapes=codes_and_shapes)
