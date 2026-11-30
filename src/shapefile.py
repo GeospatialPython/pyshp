@@ -3033,6 +3033,13 @@ def _check_file_length(
     )
     warnings.warn(msg, category=PossiblyCorruptFileHeader)
 
+type IndexedDeletionFlag = tuple[int, bytes]
+
+def _is_del_flag_marked(del_flag: bytes) -> bool:
+    return del_flag == b"*"
+
+def _is_rec_not_active(del_flag: bytes) -> bool:
+    return del_flag != b" "
 
 class DbfReader(_HasExitStack):
     """Reads a dbf file's fields and records."""
@@ -3059,6 +3066,8 @@ class DbfReader(_HasExitStack):
 
         self.data_fields: list[Field] = []
         self._fieldLookup: dict[str, int] = {}
+        # Use a dict[int, bytes] instead of list[bytes] so
+        # cache entries can be added in any order.
         self._deletion_flags_cache: dict[int, bytes] | None = None
         self._continuous_undeleted_runs: list[list[int]] | None = None
 
@@ -3145,7 +3154,7 @@ class DbfReader(_HasExitStack):
         self._fullRecLookup = recLookup
 
     @functools.cache  # Only read through record headers at most once.
-    def _deletion_flags_gen(self) -> Iterator[ShapeHeaderInfoT]:
+    def _deletion_flags_gen(self) -> Iterator[IndexedDeletionFlag]:
         for i in range(self.numRecords):
             self.seek_to_rec(i)
             deletion_flag = self.file.read(1)
@@ -3153,7 +3162,7 @@ class DbfReader(_HasExitStack):
             yield i, deletion_flag
 
 
-    def record_deletion_flag(self, index: int) -> ShapeHeaderInfoT:
+    def record_deletion_flag(self, index: int) -> IndexedDeletionFlag:
         while index < 0 or index >= len(self._deletion_flags_cache):
             try:
                 next(self.__deletion_flags_gen())
@@ -3161,9 +3170,26 @@ class DbfReader(_HasExitStack):
                 break
         return self._deletion_flags_cache[index]
 
-    def deletion_flags_gen(self) -> Iterator[ShapeHeaderInfoT]:
-        yield from self._deletion_flags_cache
-        yield from self.__deletion_flags_gen()
+
+    def deletion_flags_gen(self) -> Iterator[IndexedDeletionFlag]:
+        yield from self._deletion_flags_cache.items()
+        yield from self._deletion_flags_gen()
+
+    
+    def _nth_undeleted_rec_index(
+        self,
+        n: int, # 0 indexed n
+        is_deleted: Callable[[bytes], bool] = _is_del_flag_marked,
+        ) -> int:
+        num_undeleted = 0
+        for i, del_flag in self.deletion_flags_gen():
+            if is_deleted(del_flag):
+                continue
+            num_undeleted += 1
+            if num_undeleted > n:
+                return i
+        raise ValueError(f"Could not find {n=} undeleted records in {self.file}")
+ 
 
     @functools.cache
     def find_deletion_flagged_records(self) -> None:
