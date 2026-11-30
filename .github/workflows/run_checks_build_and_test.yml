@@ -36,7 +36,6 @@ jobs:
         version: 0.13.6 # uv version
         python-version: "3.15"
 
-      # use latest mypy version here, (even though pinned to 1.19.1 in lint group for Python 3.9 support)
     - name: Run mypy --strict
       run: uvx mypy --strict ./src/shapefile.py
 
@@ -63,22 +62,15 @@ jobs:
           "3.12",
           "3.11",
           "3.10",
-          "3.9",
         ]
         os: [
           "ubuntu-latest",
         ]
-        exclude:
-          - python-version: "3.9"
-            os: "ubuntu-latest"
-
         include:
           - python-version: "3.15"
             os: "windows-latest"
           - python-version: "3.15"
             os: "macos-latest"
-          - python-version: "3.9"
-            os: "ubuntu-24.04"
 
     runs-on: ${{ matrix.os }}
     steps:
@@ -109,20 +101,12 @@ jobs:
           "3.12",
           "3.11",
           "3.10",
-          "3.9",
         ]
         os: [
           "ubuntu-latest",
           "windows-latest",
         ]
-        exclude:
-          - python-version: "3.9"
-            os: "ubuntu-latest"
         include:
-          - python-version: "3.9"
-            os: "ubuntu-24.04"
-          - python-version: "3.9"
-            os: "ubuntu-24.04"
           - python-version: "3.15"
             os: "macos-latest"
 
