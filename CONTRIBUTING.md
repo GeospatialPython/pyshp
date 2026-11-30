@@ -92,4 +92,4 @@ Once you have explained why the PR is needed:
 
 
 
-[^1]: Any interaction with Agents or other bots, even with the best of intentions, has exactly the same effect as feeding another prompt into the slop machine.  We therefore respectfully request all users and contributers, to avoid interacting with agents and bots (other than to close or delete their PRs, and to report and block the accounts they were created from).
+[^1]: Any interaction with Agents or other bots, even with the best of intentions, has exactly the same effect as feeding another prompt into the slop machine.  We therefore respectfully request all users and contributors, to avoid interacting with agents and bots (other than to close or delete their PRs, and to report and block the accounts they were created from).
