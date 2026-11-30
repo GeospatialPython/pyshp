@@ -19,6 +19,14 @@ repos:
       language: system
       pass_filenames: false
 
+    - id: codespell
+      name: codespell
+      entry: uv run codespell -w -f
+      # pre-commit detects changes codespell makes without this just fine, but
+      # the next version after 2.4.3 should support --exit-non-zero-on-fix
+      language: system
+      pass_filenames: false
+
     - id: trailing-whitespace
       name: trim trailing whitespace
       entry: trailing-whitespace-fixer
