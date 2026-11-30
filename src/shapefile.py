@@ -3143,6 +3143,40 @@ class DbfReader(_HasExitStack):
         __fieldTuples, recLookup, recStruct = self._record_fields(fieldnames)
         self._fullRecStruct = recStruct
         self._fullRecLookup = recLookup
+        
+    @functools.cache  # Only read through the shape headers (e.g. on disk), at most once.
+    def _headers_cached_gen(self) -> Iterator[ShapeHeaderInfoT]:
+
+        header_pos = 100  # after .shp file header, before start of first shape's header
+
+        while header_pos < self.file_size_B:
+            self.file.seek(header_pos)
+            # Unpack the shape header only
+            recNum, recLength_16bw = unpack(">2i", self.file.read(8))
+            if recLength_16bw <= 0:
+                raise CorruptShpShapeRecord(
+                    f"At offset: {header_pos} in .shp file got claimed record num: {recNum}"
+                    f" and non-positive shape record length: {recLength_16bw} (16 bit words)"
+                )
+            shp_length_B = 2 * recLength_16bw
+            header_info = ShapeHeaderInfoT(header_pos, shp_length_B, recNum)
+            self.headers_cache.append(header_info)
+            yield header_info
+
+            # Calculate next shape header position
+            header_pos += 8 + shp_length_B
+
+    def shape_header(self, index: int) -> ShapeHeaderInfoT:
+        while index < 0 or index >= len(self.headers_cache):
+            try:
+                next(self._headers_cached_gen())
+            except StopIteration:
+                break
+        return self.headers_cache[index]
+
+    def headers_gen(self) -> Iterator[ShapeHeaderInfoT]:
+        yield from self.headers_cache
+        yield from self._headers_cached_gen()
 
     @functools.cache
     def find_deletion_flagged_records(self) -> None:
@@ -3258,6 +3292,7 @@ class DbfReader(_HasExitStack):
             recStruct = self._fullRecStruct
             recLookup = self._fullRecLookup
         return fieldTuples, recLookup, recStruct
+
 
     def _record(
         self,
