@@ -41,6 +41,7 @@ lint = [
     'pre-commit',
     "ruff",
     "pre-commit-hooks",
+    "codespell>=2.4.3",
 ]
 test = [
     "pytest", "hypothesis", "pytest-timeout"
