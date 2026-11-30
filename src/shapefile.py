@@ -3,7 +3,7 @@ shapefile.py
 Provides read and write support for ESRI Shapefiles.
 authors: jlawhead<at>geospatialpython.com
 maintainers: james<at>jamesparrott.dev and karim.bahgat.norway<at>gmail.com
-Compatible with Python versions >=3.9
+Compatible with Python versions >=3.10
 """
 
 from __future__ import annotations
@@ -36,12 +36,10 @@ from typing import (
     Generic,
     Literal,
     NamedTuple,
-    Optional,
     Protocol,
     SupportsIndex,
     TypedDict,
     TypeVar,
-    Union,
     cast,
     overload,
     runtime_checkable,
@@ -118,13 +116,13 @@ PARTTYPE_LOOKUP = {
 T = TypeVar("T")
 Point2D = tuple[float, float]
 Point3D = tuple[float, float, float]
-PointMT = tuple[float, float, Optional[float]]
-PointZT = tuple[float, float, float, Optional[float]]
+PointMT = tuple[float, float, float | None]
+PointZT = tuple[float, float, float, float | None]
 
-Coord = Union[Point2D, Point3D]
+Coord = Point2D | Point3D
 Coords = list[Coord]
 
-PointT = Union[Point2D, PointMT, PointZT]
+PointT = Point2D | PointMT | PointZT
 PointsT = list[PointT]
 
 
@@ -253,8 +251,8 @@ class ReadWriteSeekableBinStream(Protocol):
 
 
 # File name, file object or anything with a read() method that returns bytes.
-BinaryFileT = Union[str, PathLike[Any], IO[bytes]]
-BinaryFileStreamT = Union[IO[bytes], io.BytesIO, WriteSeekableBinStream]
+BinaryFileT = str | PathLike[Any] | IO[bytes]
+BinaryFileStreamT = IO[bytes] | io.BytesIO | WriteSeekableBinStream
 
 FieldTypeT = Literal["C", "D", "F", "L", "M", "N"]
 
@@ -738,10 +736,10 @@ class Field(NamedTuple):
         return f'Field(name="{self.name}", field_type=FieldType.{self.field_type}, size={self.size}, decimal={self.decimal})'
 
 
-RecordValueNotDate = Union[bool, int, float, str]
+RecordValueNotDate = bool | int | float | str
 
 # A Possible value in a Shapefile dbf record, i.e. L, N, M, F, C, or D types
-RecordValue = Union[RecordValueNotDate, date]
+RecordValue = RecordValueNotDate | date
 
 
 @runtime_checkable
@@ -789,14 +787,14 @@ class GeoJSONMultiPolygon(TypedDict):
     coordinates: list[list[PointsT]]
 
 
-GeoJSONHomogeneousGeometryObject = Union[
-    GeoJSONPoint,
-    GeoJSONMultiPoint,
-    GeoJSONLineString,
-    GeoJSONMultiLineString,
-    GeoJSONPolygon,
-    GeoJSONMultiPolygon,
-]
+GeoJSONHomogeneousGeometryObject = (
+    GeoJSONPoint
+    | GeoJSONMultiPoint
+    | GeoJSONLineString
+    | GeoJSONMultiLineString
+    | GeoJSONPolygon
+    | GeoJSONMultiPolygon
+)
 
 GEOJSON_TO_SHAPETYPE: dict[str, int] = {
     "Null": NULL,
@@ -815,7 +813,7 @@ class GeoJSONGeometryCollection(TypedDict):
 
 
 # RFC7946 3.1
-GeoJSONObject = Union[GeoJSONHomogeneousGeometryObject, GeoJSONGeometryCollection]
+GeoJSONObject = GeoJSONHomogeneousGeometryObject | GeoJSONGeometryCollection
 
 
 class GeoJSONFeature(TypedDict):
@@ -2628,9 +2626,7 @@ class _Record(list[RecordValue]):
         :return: the value of the field
         """
         try:
-            # Using | on types in Python 3.9 also raises TypeError, so
-            # Union is needed, as we subsequently catch TypeError.
-            return list.__getitem__(self, cast(Union[SupportsIndex, slice], item))
+            return list.__getitem__(self, cast(SupportsIndex | slice, item))
         except TypeError:
             try:
                 index = self._field_positions[cast(str, item)]
@@ -2660,9 +2656,9 @@ class _Record(list[RecordValue]):
         :param key: Either the position of the value or the name of a field
         :param value: the new value of the field
         """
-        ValidKVTuple = Union[
-            tuple[SupportsIndex, RecordValue], tuple[slice, Iterable[RecordValue]]
-        ]
+        ValidKVTuple = (
+            tuple[SupportsIndex, RecordValue] | tuple[slice, Iterable[RecordValue]]
+        )
         try:
             list.__setitem__(self, *cast(ValidKVTuple, (key, value)))
             return
@@ -2704,9 +2700,7 @@ class _Record(list[RecordValue]):
         default = list(
             dir(type(self))
         )  # default list methods and attributes of this class
-        fnames = list(
-            self._field_positions.keys()
-        )  # plus field names (random order if Python version < 3.6)
+        fnames = list(self._field_positions.keys())  # plus field names
         return default + fnames
 
     def __eq__(self, other: Any) -> bool:
@@ -2737,7 +2731,7 @@ class ShapeRecord:
         }
 
 
-class Shapes(list[Optional[Shape]]):
+class Shapes(list[Shape | None]):
     """A class to hold a list of Shape objects. Subclasses list to ensure compatibility with
     former work and to reuse all the optimizations of the builtin list.
     In addition to the list interface, this also provides the GeoJSON __geo_interface__
@@ -2932,9 +2926,7 @@ class _HasExitStack:
         self.exit_stack.close()
 
 
-FileObjT = TypeVar(
-    "FileObjT", bound=Union[ReadSeekableBinStream, WriteSeekableBinStream]
-)
+FileObjT = TypeVar("FileObjT", bound=ReadSeekableBinStream | WriteSeekableBinStream)
 
 
 @dataclass(frozen=True)
@@ -5070,10 +5062,10 @@ class ShpWriter(_WriterBase):
             self._update_file_bbox(s)
 
         if s.shapeType in PointM_shapeTypes | _HasM_shapeTypes:
-            self._update_file_mbox(cast(Union[_HasM, PointM], s))
+            self._update_file_mbox(cast(_HasM | PointM, s))
 
         if s.shapeType in PointZ_shapeTypes | _HasZ_shapeTypes:
-            self._update_file_zbox(cast(Union[_HasZ, PointZ], s))
+            self._update_file_zbox(cast(_HasZ | PointZ, s))
 
         # Create an in-memory binary buffer to avoid
         # unnecessary seeks to files on disk
