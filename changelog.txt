@@ -231,7 +231,7 @@ VERSION 3.0.2
 
 2025-08-20
 	Code quality:
-	* Ruff check's UP rule added (mimicks PyUpgrade) (@mwtoews).
+	* Ruff check's UP rule added (mimics PyUpgrade) (@mwtoews).
 
 
 VERSION 3.0.1

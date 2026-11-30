@@ -370,7 +370,7 @@ def _BOM_and_dbf_decoded_pad_bytes(
 
     # Max code unit size under UTF-8, UTF-16, and UTF-32 is 4 bytes.
     if pad_byte == b"\x00":
-        # Just checking the field, in which asii spaces are technically valid
+        # Just checking the field, in which ascii spaces are technically valid
         # even though PyShp historically has converted them to underscores
         return BOM, {}, decoded_code_points_and_bytes([b"\x00" * N]), {}
     else:
@@ -677,7 +677,7 @@ class Field(NamedTuple):
         )
 
         # A doctest in README.md previously passed in a string ('40') for size,
-        # so explictly convert name to str, and size and decimal to ints.
+        # so explicitly convert name to str, and size and decimal to ints.
         inst = cls(
             name=trimmed_name, field_type=type_, size=int(size), decimal=int(decimal)
         )
@@ -1017,7 +1017,7 @@ def ring_sample(coords: PointsT, ccw: bool = False) -> Point2D:
 
 
 def ring_contains_ring(coords1: PointsT, coords2: list[PointT]) -> bool:
-    """Returns True if all vertexes in coords2 are fully inside coords1."""
+    """Returns True if all vertices in coords2 are fully inside coords1."""
     # Ignore Z and M values in coords2
     return all(ring_contains_point(coords1, p2[:2]) for p2 in coords2)
 
@@ -1153,7 +1153,7 @@ def organize_polygon_rings(
 # Could be an Enum, but an isinstance check is still needed.
 class _NoShapeTypeSentinel:
     """An instance is the default value for Shape.__init__,
-    to preserve old behaviour for anyone who explictly
+    to preserve old behaviour for anyone who explicitly
     called Shape(shapeType=None).
     """
 
@@ -1295,7 +1295,7 @@ class Shape:
             if not points or len(points) >= 2:
                 raise ShapefileException(
                     f"Single point Shape: {self.__class__.__name__}, shape type: {self.shapeTypeName} "
-                    "requires one or  points (and possibly a z co-ordinate and m value), not "
+                    "requires one or  points (and possibly a z coordinate and m value), not "
                     f"lines. Got: {points=} and {lines=}"
                 )
             if lines:
@@ -3186,7 +3186,7 @@ class DbfReader(_HasExitStack):
 
     @property
     def fields(self) -> list[Field]:
-        """To preserve legacy behaviour, preppend data fields with the DeletionFlag."""
+        """To preserve legacy behaviour, prepend data fields with the DeletionFlag."""
         return [Field("DeletionFlag", FieldType.C, 1, 0), *self.data_fields]
 
     def _record_fmt(self, fields: Container[str] | None = None) -> str:
@@ -3821,7 +3821,7 @@ class ShpReader(_HasExitStack):
 class _NoShpSentinel:
     """An instance is the default value for shp to preserve the
     old behaviour (from when all keyword args were gathered
-    in the **kwargs dict) in case someone explictly
+    in the **kwargs dict) in case someone explicitly
     called Reader(shp=None) to load self.shx.
     """
 
@@ -4747,7 +4747,7 @@ class DbfWriter(_WriterBase):
                     value = date(*value)
                 if isinstance(value, date):
                     # In Pythons using certain glibc versions.
-                    # date.strftime does not preppend zeros.
+                    # date.strftime does not prepend zeros.
                     str_val = value.strftime("%Y%m%d").zfill(8)
                     # b"".join(ord(c).to_bytes() for c in s)
                 elif value in MISSING:

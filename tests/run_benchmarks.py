@@ -96,7 +96,7 @@ reader_benchmarks = {
 }
 
 # Require fields and shapeRecords to first have been populated
-# from data from previouly running the reader_benchmarks
+# from data from previously running the reader_benchmarks
 writer_benchmarks = {
     test_name : functools.partial(
         benchmark,
