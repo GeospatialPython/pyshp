@@ -3059,7 +3059,7 @@ class DbfReader(_HasExitStack):
 
         self.data_fields: list[Field] = []
         self._fieldLookup: dict[str, int] = {}
-        self._deletion_flags: dict[int, bytes] | None = None
+        self._deletion_flags_cache: dict[int, bytes] | None = None
         self._continuous_undeleted_runs: list[list[int]] | None = None
 
         self._dbfHeader()
@@ -3143,54 +3143,37 @@ class DbfReader(_HasExitStack):
         __fieldTuples, recLookup, recStruct = self._record_fields(fieldnames)
         self._fullRecStruct = recStruct
         self._fullRecLookup = recLookup
-        
-    @functools.cache  # Only read through the shape headers (e.g. on disk), at most once.
-    def _headers_cached_gen(self) -> Iterator[ShapeHeaderInfoT]:
 
-        header_pos = 100  # after .shp file header, before start of first shape's header
+    @functools.cache  # Only read through record headers at most once.
+    def _deletion_flags_gen(self) -> Iterator[ShapeHeaderInfoT]:
+        for i in range(self.numRecords):
+            self.seek_to_rec(i)
+            deletion_flag = self.file.read(1)
+            self._deletion_flags_cache[i] = deletion_flag
+            yield i, deletion_flag
 
-        while header_pos < self.file_size_B:
-            self.file.seek(header_pos)
-            # Unpack the shape header only
-            recNum, recLength_16bw = unpack(">2i", self.file.read(8))
-            if recLength_16bw <= 0:
-                raise CorruptShpShapeRecord(
-                    f"At offset: {header_pos} in .shp file got claimed record num: {recNum}"
-                    f" and non-positive shape record length: {recLength_16bw} (16 bit words)"
-                )
-            shp_length_B = 2 * recLength_16bw
-            header_info = ShapeHeaderInfoT(header_pos, shp_length_B, recNum)
-            self.headers_cache.append(header_info)
-            yield header_info
 
-            # Calculate next shape header position
-            header_pos += 8 + shp_length_B
-
-    def shape_header(self, index: int) -> ShapeHeaderInfoT:
-        while index < 0 or index >= len(self.headers_cache):
+    def record_deletion_flag(self, index: int) -> ShapeHeaderInfoT:
+        while index < 0 or index >= len(self._deletion_flags_cache):
             try:
-                next(self._headers_cached_gen())
+                next(self.__deletion_flags_gen())
             except StopIteration:
                 break
-        return self.headers_cache[index]
+        return self._deletion_flags_cache[index]
 
-    def headers_gen(self) -> Iterator[ShapeHeaderInfoT]:
-        yield from self.headers_cache
-        yield from self._headers_cached_gen()
+    def deletion_flags_gen(self) -> Iterator[ShapeHeaderInfoT]:
+        yield from self._deletion_flags_cache
+        yield from self.__deletion_flags_gen()
 
     @functools.cache
     def find_deletion_flagged_records(self) -> None:
         current_pos = self.file.tell()
 
-        self._deletion_flags = {}
+        self._deletion_flags_cache = {}
         self._continuous_undeleted_runs = []
         current_run: list[int] = []
 
-        for i in range(self.numRecords):
-            self.seek_to_rec(i)
-            deletion_flag = self.file.read(1)
-
-            self._deletion_flags[i] = deletion_flag
+        for i, deletion_flag in self.deletion_flags_gen():
 
             if deletion_flag == b"*":
                 self._continuous_undeleted_runs.append(current_run)
@@ -3300,7 +3283,7 @@ class DbfReader(_HasExitStack):
         recLookup: dict[str, int],
         recStruct: Struct,
         oid: int | None = None,
-        ignore_deletion_flag: bool = False,
+        include_deleted: bool = False,
     ) -> _Record | None:
         """Reads and returns a dbf record row as a list of values. Requires self.file
         to already be pointing to the start of the record (e.g. from a previous call
@@ -3321,9 +3304,9 @@ class DbfReader(_HasExitStack):
             # "The byte's value is a space (0x20), if the record is active,
             # or an asterisk (0x2A), if the record is deleted. "
             # https://en.wikipedia.org/wiki/.dbf#Database_records
-            if not ignore_deletion_flag:
+            if not include_deleted:
                 return None
-        elif deletion_flag != b" " and not ignore_deletion_flag:
+        elif deletion_flag != b" " and not include_deleted:
             msg = (
                 f"On record: {oid}, deletion flag not marked for deletion (not b'*') "
                 f"but also not an ascii space( not b' ').  Got: {deletion_flag!r}"
@@ -3413,7 +3396,7 @@ class DbfReader(_HasExitStack):
         fields: list[str] | None = None,
         ignore_deletion_flag: bool = False,
     ) -> _Record | None:
-        """Returns a specific dbf record based on the supplied index.
+        """Returns a specific dbf record based on the supplied index i.
         To only read some of the fields, specify the 'fields' arg as a
         list of one or more fieldnames.
 
@@ -3428,7 +3411,7 @@ class DbfReader(_HasExitStack):
             fieldTuples=fieldTuples,
             recLookup=recLookup,
             recStruct=recStruct,
-            ignore_deletion_flag=ignore_deletion_flag,
+            include_deleted=ignore_deletion_flag,
         )
 
     def records(

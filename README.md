@@ -117,6 +117,7 @@ See also the Older version Changes section below
 ### Testing
  - Test fewer Python versions on MacOS due to low runner availability (highest and lowest supported CPythons only)
 
+
 # The Basics
 
 Before doing anything you must import the library.
@@ -1043,7 +1044,7 @@ applies to both reading and writing.
 
 Valid values for encodingErrors are those supported by both `bytes.decode` and `str.encode` in the Python
 version being used, e.g. 'strict', 'ignore' or 'replace'
-in [CPython 3.9 - 3.14](https://docs.python.org/3/library/stdtypes.html#bytes.decode)
+in [CPython 3.10 - 3.15](https://docs.python.org/3/library/stdtypes.html#bytes.decode)
 ('xmlcharrefreplace' and 'backslashreplace' are only supported by
 [`str.encode`](https://docs.python.org/3/library/stdtypes.html#str.encode)).
 
