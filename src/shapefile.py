@@ -3069,6 +3069,7 @@ class DbfReader(_HasExitStack):
         # Use a dict[int, bytes] instead of list[bytes] so
         # cache entries can be added in any order.
         self._deletion_flags_cache: dict[int, bytes] | None = None
+        self._undeleted_records_indices: list[int] = []
         self._continuous_undeleted_runs: list[list[int]] | None = None
 
         self._dbfHeader()
@@ -3158,6 +3159,8 @@ class DbfReader(_HasExitStack):
         for i in range(self.numRecords):
             self.seek_to_rec(i)
             deletion_flag = self.file.read(1)
+            if self._is_deleted(del_flag):
+                self._undeleted_records_indices.append(i)
             self._deletion_flags_cache[i] = deletion_flag
             yield i, deletion_flag
 
@@ -3165,7 +3168,7 @@ class DbfReader(_HasExitStack):
     def record_deletion_flag(self, index: int) -> IndexedDeletionFlag:
         while index < 0 or index >= len(self._deletion_flags_cache):
             try:
-                next(self.__deletion_flags_gen())
+                next(self._deletion_flags_gen())
             except StopIteration:
                 break
         return self._deletion_flags_cache[index]
@@ -3175,20 +3178,15 @@ class DbfReader(_HasExitStack):
         yield from self._deletion_flags_cache.items()
         yield from self._deletion_flags_gen()
 
+    _is_deleted: Callable[[bytes], bool] = _is_del_flag_marked
     
-    def _nth_undeleted_rec_index(
-        self,
-        n: int, # 0 indexed n
-        is_deleted: Callable[[bytes], bool] = _is_del_flag_marked,
-        ) -> int:
-        num_undeleted = 0
-        for i, del_flag in self.deletion_flags_gen():
-            if is_deleted(del_flag):
-                continue
-            num_undeleted += 1
-            if num_undeleted > n:
-                return i
-        raise ValueError(f"Could not find {n=} undeleted records in {self.file}")
+    def _nth_undeleted_rec_index(self, n: int) -> int:
+        while n < 0 or n >= len(self._undeleted_records_indices):
+            try:
+                next(self._deletion_flags_gen())
+            except StopIteration:
+                break
+        return self._undeleted_records_indices[n]
  
 
     @functools.cache
