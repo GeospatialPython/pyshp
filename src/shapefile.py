@@ -8,7 +8,7 @@ Compatible with Python versions >=3.10
 
 from __future__ import annotations
 
-__version__ = "3.1.11"
+__version__ = "3.1.12.dev"
 
 import array
 import functools
@@ -3923,6 +3923,7 @@ class Reader(_HasExitStack):
         shx: BinaryFileT | None = None,
         dbf: BinaryFileT | None = None,
         cpg: BinaryFileT | None = None,
+        strict: bool = False,
         # Keep kwargs even though unused, to preserve PyShp 2.4 API
         **kwargs: Any,
     ):
@@ -3934,6 +3935,7 @@ class Reader(_HasExitStack):
         self._shx = None
         self._dbf = None
         self._cpg = None
+        self.strict = strict
         self.shapeName = "Not specified"
         self.numShapes: int = 0
         self.path: str | os.PathLike[Any] | None = None
@@ -4046,6 +4048,7 @@ class Reader(_HasExitStack):
             )
         shp_reader = ShpReader(
             shp=self._shp,
+            strict=self.strict,
         )
         return shp_reader
 
@@ -4057,6 +4060,8 @@ class Reader(_HasExitStack):
             )
         shx_reader = ShxReader(
             shx=self._shx,
+            suppress_shape_record_overlap_exception=False,
+            suppress_lazy_deletion_warning=not self.strict,
         )
         self.numShapes = shx_reader.numShapes
         return shx_reader
@@ -4072,6 +4077,7 @@ class Reader(_HasExitStack):
             dbf=self._dbf,
             encoding=self.encoding,
             encodingErrors=self.encodingErrors,
+            strict=self.strict,
         )
 
     @functools.cache
