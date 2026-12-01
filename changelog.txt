@@ -1,3 +1,13 @@
+VERSION 3.1.11
+2026-12-01
+	* ShpReader warns if last shape-record's content length extends beyond the .shp's EOF (rules out bug raised by [@mrxmaxmudov]).
+	* ShpReader.strict mode.  If set, .shx shape content lengths (or any specified) are
+required to match those of the .shp & not go beyond .shp EOF.  `record_number`s are also read.
+
+2026-11-30
+	* Python 3.9 dropped
+	* Typos and spelling mistakes fixed.  Codespell now run in pre-commit (& CI).
+
 VERSION 3.1.10
 2026-11-29
 	* DbfReader and ShxReader can analyse deleted records and lazily deleted shapes, respectively
@@ -23,7 +33,6 @@ VERSION 3.1.6
 VERSION 3.1.5
 2026-07-22
 	* Fixed another bug causing dates before the year 1000 to be encoded as less than 8 chars under "%Y%m%d (found by [Thomas Beierlein](https://github.com/GeospatialPython/pyshp/issues/435))
-
 
 VERSION 3.1.4
 2026-06-29
