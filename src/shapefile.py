@@ -8,7 +8,7 @@ Compatible with Python versions >=3.10
 
 from __future__ import annotations
 
-__version__ = "3.1.11.dev"
+__version__ = "3.1.11"
 
 import array
 import functools
@@ -3718,13 +3718,17 @@ class ShpReader(_HasExitStack):
         if offset is None or shape_len_B is None:
             offset, shape_len_B, record_number = self.shape_header(index)
 
-        self.file.seek(offset)
+        if self.strict:
+            self.file.seek(offset)
+            # offset and shape_len_B from .shx file but .shp shape reader not yet read
+            header_info = self._unpack_shape_header(
+                self.file.read(8), offset, shape_len_B
+            )
 
-        # offset and shape_len_B from .shx file but .shp shape reader not yet read
-        header_info = self._unpack_shape_header(self.file.read(8), offset, shape_len_B)
-
-        if record_number is None:
-            record_number = header_info.record_number
+            if record_number is None:
+                record_number = header_info.record_number
+        else:
+            self.file.seek(offset + 8)
 
         shape = self._shape(
             shape_len_B=shape_len_B,
@@ -3810,16 +3814,23 @@ class ShpReader(_HasExitStack):
             # Iterate exactly the number of shapes as shape
             # lengths were provided for, e.g. from shx header
             for i, shape_len_B in enumerate(shape_lengths_B):
-                self.file.seek(offset)
-                header_bytes = self.file.read(8)
-                header_info = self._unpack_shape_header(
-                    header_bytes, offset, shape_len_B
-                )
+                if self.strict:
+                    self.file.seek(offset)
+                    header_bytes = self.file.read(8)
+                    header_info = self._unpack_shape_header(
+                        header=header_bytes,
+                        offset=offset,
+                        shape_len_B_from_shx=shape_len_B,
+                    )
+                    record_number = header_info.record_number
+                else:
+                    self.file.seek(offset + 8)
+                    record_number = None
                 shape = self._shape(
                     shape_len_B=shape_len_B,
                     oid=i,
                     bbox=bbox,
-                    record_number=header_info.record_number,
+                    record_number=record_number,
                 )
                 if shape is not None or outside_bbox_as_None:
                     yield shape

@@ -11,7 +11,7 @@ The Python Shapefile Library (PyShp) reads and writes ESRI Shapefiles in pure Py
 
 - **Author**: [Joel Lawhead](https://github.com/GeospatialPython)
 - **Maintainers**: [James Parrott](https://github.com/JamesParrott) & [Karim Bahgat](https://github.com/karimbahgat)
-- **Version**: 3.1.11.dev
+- **Version**: 3.1.11
 - **Date**: 1st Dec 2026
 - **License**: [MIT](https://github.com/GeospatialPython/pyshp/blob/master/LICENSE.TXT)
 
@@ -97,10 +97,11 @@ part of your geospatial project.
 # Recent version Changes
 See also the Older version Changes section below
 
-## 3.1.11.dev
-### Bug fixes
- - Shape-record header included in calculation of next offset in .shx processing
- -
+## 3.1.11
+### Feature/bug fix
+ - ShpReader warns if last shape-record's content length extends beyond the .shp's EOF
+ - ShpReader.strict mode.  If set, .shx shape content lengths (or any specified) are
+   required to match those of the .shp & not go beyond .shp EOF.  `record_number`s are also read.
 ### Deprecations
  - Python 3.9 dropped
 ### Code quality
