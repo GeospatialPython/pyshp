@@ -11,8 +11,8 @@ The Python Shapefile Library (PyShp) reads and writes ESRI Shapefiles in pure Py
 
 - **Author**: [Joel Lawhead](https://github.com/GeospatialPython)
 - **Maintainers**: [James Parrott](https://github.com/JamesParrott) & [Karim Bahgat](https://github.com/karimbahgat)
-- **Version**: 3.1.10
-- **Date**: 29th Nov 2026
+- **Version**: 3.1.11.dev
+- **Date**: 1st Dec 2026
 - **License**: [MIT](https://github.com/GeospatialPython/pyshp/blob/master/LICENSE.TXT)
 
 ## Contents
@@ -97,6 +97,15 @@ part of your geospatial project.
 # Recent version Changes
 See also the Older version Changes section below
 
+## 3.1.11.dev
+### Bug fixes
+ - Shape-record header included in calculation of next offset in .shx processing
+ -
+### Deprecations
+ - Python 3.9 dropped
+### Code quality
+ - Typos and spelling mistakes fixed.  Codespell now run in pre-commit (& CI).
+
 ## 3.1.10
 ### Features
  - DbfReader and ShxReader can analyse deleted records and lazily deleted shapes, respectively
@@ -104,11 +113,6 @@ See also the Older version Changes section below
  - Added license, and PyPi version + downloads status badges (@fizzahussain)
 ### Testing
  - Test fewer Python versions on MacOS due to low runner availability (highest and lowest supported CPythons only)
-
-## 3.1.9
-### Bug fix
- - Write EOF byte after .dbf file body, but only logger.info it if it's missing (PyShp has never written them until now).  Raises if strict=True.
-
 
 # The Basics
 
@@ -1501,6 +1505,7 @@ Michael Davis
 Michal Čihař
 Mike Toews
 Miroslav Šedivý
+Muxammadqodir Maxmudov (@mrxmaxmudov)
 Nilo
 pakoun
 Paula Spannring
@@ -1520,6 +1525,10 @@ Zac Miller
 ```
 
 # Older version changes
+
+## 3.1.9
+### Bug fix
+ - Write EOF byte after .dbf file body, but only logger.info it if it's missing (PyShp has never written them until now).  Raises if strict=True.
 
 ## 3.1.8
 ### Internal code improvements
