@@ -38,9 +38,11 @@ jobs:
 
     - name: Run mypy --strict
       run: uvx mypy --strict ./src/shapefile.py
-      
+
 
   matrix-extras:
+    # There is limited availability of Mac OS ARM runners so only
+    # test on that OS on the parent project on main
     runs-on: ubuntu-latest
 
     outputs:
@@ -48,15 +50,23 @@ jobs:
       pytest_and_doctests: ${{ steps.pytest_and_doctests.outputs.include }}
 
     steps:
-      - name: Define extra includes for Property based tests
+      - name: Only run property tests on MacOS, on GeospatialPython/pyshp main branch
         id: property_tests
         run: |
-          echo 'include=[{"python-version": "3.15", "os": "macos-latest"}, {"python-version": "3.15", "os": "windows-latest"}]' >> "$GITHUB_OUTPUT"
+          if [[ "${{ github.repository }}" == "GeospatialPython/pyshp" && "${{ github.ref }}" == "refs/heads/main" ]]; then
+            echo 'include=[{"python-version": "3.15", "os": "macos-latest"}, {"python-version": "3.15", "os": "windows-latest"}]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'include=[{"python-version": "3.15", "os": "windows-latest"}]' >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Define extra includes for Pytest & Doctest tests
+      - name: Only run Doctests and PyTest tests on MacOS, on GeospatialPython/pyshp main branch
         id: pytest_and_doctests
         run: |
-          echo 'include=[{"python-version": "3.15", "os": "macos-latest"}]' >> "$GITHUB_OUTPUT"
+          if [[ "${{ github.repository }}" == "GeospatialPython/pyshp" && "${{ github.ref }}" == "refs/heads/main" ]]; then
+            echo 'include=[{"python-version": "3.15", "os": "macos-latest"}]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'include=[]' >> "$GITHUB_OUTPUT"
+          fi
 
   build_wheel_and_sdist:
     runs-on: ubuntu-latest
