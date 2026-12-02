@@ -38,7 +38,25 @@ jobs:
 
     - name: Run mypy --strict
       run: uvx mypy --strict ./src/shapefile.py
+      
 
+  matrix-extras:
+    runs-on: ubuntu-latest
+
+    outputs:
+      property_tests: ${{ steps.property_tests.outputs.include }}
+      pytest_and_doctests: ${{ steps.pytest_and_doctests.outputs.include }}
+
+    steps:
+      - name: Define extra includes for Property based tests
+        id: property_tests
+        run: |
+          echo 'include=[{"python-version": "3.15", "os": "macos-latest"}, {"python-version": "3.15", "os": "windows-latest"}]' >> "$GITHUB_OUTPUT"
+
+      - name: Define extra includes for Pytest & Doctest tests
+        id: pytest_and_doctests
+        run: |
+          echo 'include=[{"python-version": "3.15", "os": "macos-latest"}]' >> "$GITHUB_OUTPUT"
 
   build_wheel_and_sdist:
     runs-on: ubuntu-latest
@@ -51,7 +69,7 @@ jobs:
       uses: ./.github/actions/build_wheel_and_sdist
 
   property-based_tests:
-    needs: build_wheel_and_sdist
+    needs: [build_wheel_and_sdist, matrix-extras]
     strategy:
       fail-fast: false
       matrix:
@@ -66,18 +84,9 @@ jobs:
         os: [
           "ubuntu-latest",
         ]
-        allow_fail: [false]
-        include:
-          - python-version: "3.15"
-            os: "windows-latest"
-            allow_fail: false
-          - python-version: "3.15"
-            os: "macos-latest"
-            allow_fail: true
+        include: ${{ fromJSON(needs.matrix-extras.outputs.property_tests) }}
 
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.allow_fail }}
-    timeout-minutes: 9
     steps:
     - uses: actions/setup-python@v7
       with:
@@ -95,7 +104,7 @@ jobs:
         pyshp_repo_directory: ./Pyshp
 
   Pytest_and_doctests:
-    needs: build_wheel_and_sdist
+    needs: [build_wheel_and_sdist, matrix-extras]
     strategy:
       fail-fast: false
       matrix:
@@ -111,15 +120,9 @@ jobs:
           "ubuntu-latest",
           "windows-latest",
         ]
-        allow_fail: [false]
-        include:
-          - python-version: "3.15"
-            os: "macos-latest"
-            allow_fail: true
+        include: ${{ fromJSON(needs.matrix-extras.outputs.pytest_and_doctests) }}
 
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.allow_fail }}
-    timeout-minutes: 9
     steps:
     - uses: actions/setup-python@v7
       with:
