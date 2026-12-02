@@ -14,6 +14,7 @@ from hypothesis import HealthCheck, given, settings, reproduce_failure
 from hypothesis.strategies import (
     builds,
     composite, # Preferably avoid.  Shrinking composite strategies is slow.
+    booleans,
     floats,
     integers,
     just,
@@ -806,7 +807,7 @@ def _dbf_encoding_fields_and_record_strategy(
 
     fields = draw(lists(_dbf_fields_strategy(encoding), min_size=1, max_size=max_fields))
 
-    record_strategy = tuples(*(record_value_strat_for_field(encoding=encoding, **field) for field in fields))
+    record_strategy = tuples(booleans(), *(record_value_strat_for_field(encoding=encoding, **field) for field in fields))
 
     return encoding, fields, record_strategy
 
@@ -874,9 +875,10 @@ def _write_fields_and_records_to_strict(w, fields, records):
 
 
     for record in records:
+        del_flag = record[0]
         rec_list = [
             val
-            for i, val in enumerate(record)
+            for i, val in enumerate(record[1:])
             if i in field_indices
         ]
         try:
