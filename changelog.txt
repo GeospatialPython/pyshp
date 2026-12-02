@@ -1,3 +1,5 @@
+VERSION 3.1.12.dev
+
 VERSION 3.1.11
 2026-12-01
 	* ShpReader warns if last shape-record's content length extends beyond the .shp's EOF (rules out bug raised by [@mrxmaxmudov]).
