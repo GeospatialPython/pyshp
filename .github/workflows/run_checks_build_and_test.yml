@@ -45,6 +45,9 @@ jobs:
     # test on that OS on the parent project on main
     runs-on: ubuntu-latest
 
+    env:
+      INCLUDE_MAC_OS: ${{ github.repository == 'GeospatialPython/pyshp' && (github.ref_name == 'master' || github.base_ref == 'master') }}
+
     outputs:
       property_tests: ${{ steps.property_tests.outputs.include }}
       pytest_and_doctests: ${{ steps.pytest_and_doctests.outputs.include }}
@@ -53,7 +56,7 @@ jobs:
       - name: Only run property tests on MacOS, on GeospatialPython/pyshp main branch
         id: property_tests
         run: |
-          if [[ "${{ github.repository }}" == "GeospatialPython/pyshp" && "${{ github.ref }}" == "refs/heads/main" ]]; then
+          if [[ "$INCLUDE_MAC_OS" == "true" ]]; then
             echo 'include=[{"python-version": "3.15", "os": "macos-latest"}, {"python-version": "3.15", "os": "windows-latest"}]' >> "$GITHUB_OUTPUT"
           else
             echo 'include=[{"python-version": "3.15", "os": "windows-latest"}]' >> "$GITHUB_OUTPUT"
@@ -62,7 +65,7 @@ jobs:
       - name: Only run Doctests and PyTest tests on MacOS, on GeospatialPython/pyshp main branch
         id: pytest_and_doctests
         run: |
-          if [[ "${{ github.repository }}" == "GeospatialPython/pyshp" && "${{ github.ref }}" == "refs/heads/main" ]]; then
+          if [[ "$INCLUDE_MAC_OS" == "true" ]]; then
             echo 'include=[{"python-version": "3.15", "os": "macos-latest"}]' >> "$GITHUB_OUTPUT"
           else
             echo 'include=[]' >> "$GITHUB_OUTPUT"

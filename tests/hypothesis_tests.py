@@ -1078,7 +1078,7 @@ def test_dbf_reader_writer_roundtrip_inc_deleted_recs(codec_fields_and_records) 
 
         actual_undeleted_records = []
         for n in range(len(written_records)):
-            rec = r._undeleted_record(n)
+            rec = r.undeleted_record(n)
             if rec is None:
                 break
             actual_undeleted_records.append(rec)
