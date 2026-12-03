@@ -878,7 +878,7 @@ def record_value_strat_for_field(
         if decimal == 0:
             return integers(min_value=min_int, max_value=max_int)
 
-        # Max finite float: 2**1023 * (2 - 2**(-52))
+        # Max finite float (f64): 2**1023 * (2 - 2**(-52))
         return floats(
             min_value=min_int - 1,
             max_value=max_int + 1,
@@ -946,10 +946,12 @@ def _assert_reader_matches_expected_fields(r, expected_fields, writer_strict):
             )
 
 
-def _assert_actual_matches_expected_records(actual_records, expected_records, fields):
+def _assert_actual_matches_expected_records(
+    actual_records, expected_records, actual_fields
+):
     for exp_rec, actual_rec in zip(expected_records, actual_records):
         for expected, actual, field in itertools.zip_longest(
-            exp_rec, actual_rec, fields
+            exp_rec, actual_rec, actual_fields
         ):
             field_type = field["field_type"]
             decimal = field["decimal"]
@@ -965,13 +967,15 @@ def _assert_actual_matches_expected_records(actual_records, expected_records, fi
             )
 
 
-def _assert_reader_matches_expected_records(r, fields, written_records):
+def _assert_reader_matches_expected_records(r, actual_fields, written_records):
     actual_records = r.records()
     expected_records = [rec for (del_flag, rec) in written_records]
     assert len(expected_records) == len(actual_records), (
         f"{expected_records=}, {actual_records=}"
     )
-    _assert_actual_matches_expected_records(actual_records, expected_records, fields)
+    _assert_actual_matches_expected_records(
+        actual_records, expected_records, actual_fields
+    )
 
 
 def _write_fields_and_records_to_strict(
@@ -1039,6 +1043,52 @@ def test_dbf_reader_writer_roundtrip(codec_fields_and_records) -> None:
     with _get_fields_r_context(codec), shp.DbfReader(dbf=stream, encoding=codec) as r:
         _assert_reader_matches_expected_fields(r, written_fields, True)
         _assert_reader_matches_expected_records(r, written_fields, written_records)
+
+
+@pytest.mark.hypothesis
+@pytest.mark.hypothesis_dbf
+@settings(suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large])
+@given(codec_fields_and_records=dbf_encoding_fields_and_records())
+def test_dbf_reader_writer_roundtrip_inc_deleted_recs(codec_fields_and_records) -> None:
+    codec, fields, records = codec_fields_and_records
+    stream = io.BytesIO()
+
+    # pytest.raises and pytest.warns can obscure other
+    # exceptions inside them, when iterating on the test code
+    w = shp.DbfWriter(dbf=stream, encoding=codec, strict=True)
+
+    written_fields, written_records = _write_fields_and_records_to_strict(
+        w,
+        fields,
+        records,
+        use_del_flags=True,
+    )
+
+    if not written_fields or written_records is None:
+        return
+
+    w.close()
+
+    with _get_fields_r_context(codec), shp.DbfReader(dbf=stream, encoding=codec) as r:
+        _assert_reader_matches_expected_fields(r, written_fields, True)
+
+        expected_undeleted_records = [
+            rec for (del_flag, rec) in written_records if not del_flag
+        ]
+
+        actual_undeleted_records = []
+        for n in range(len(written_records)):
+            rec = r._undeleted_record(n)
+            if rec is None:
+                break
+            actual_undeleted_records.append(rec)
+
+        assert len(expected_undeleted_records) == len(actual_undeleted_records), (
+            f"{expected_undeleted_records=}, {actual_undeleted_records=}"
+        )
+        _assert_actual_matches_expected_records(
+            actual_undeleted_records, expected_undeleted_records, written_fields
+        )
 
 
 @composite

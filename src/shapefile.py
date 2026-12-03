@@ -3187,7 +3187,7 @@ class DbfReader(_HasExitStack):
         yield from self._deletion_flags_cache.items()
         yield from self._deletion_flags_gen()
 
-    _is_deleted: Callable[[bytes], bool] = _is_del_flag_marked
+    _is_deleted: Callable[[bytes], bool] = staticmethod(_is_del_flag_marked)
 
     def _nth_undeleted_rec_index(self, n: int) -> int | None:
         while n < 0 or n >= len(self._undeleted_records_indices):
