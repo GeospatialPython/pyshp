@@ -10,27 +10,28 @@ import string
 import warnings
 
 import pytest
-from hypothesis import HealthCheck, given, settings, reproduce_failure
+from hypothesis import HealthCheck, given, settings  # , reproduce_failure
 from hypothesis.strategies import (
-    builds,
-    composite, # Preferably avoid.  Shrinking composite strategies is slow.
     booleans,
+    builds,
+    characters,
+    composite,  # Preferably avoid.  Shrinking composite strategies is slow.
+    dates,
     floats,
     integers,
     just,
     lists,
     none,
     one_of,
-    tuples,
     sampled_from,
     text,
-    characters,
-    dates,
+    tuples,
 )
 
 import shapefile as shp
 
 IN_CI = bool(os.getenv("CI") or os.getenv("GITHUB_ACTIONS"))
+
 
 @contextlib.contextmanager
 def ignore_warnings(category=None):
@@ -68,7 +69,6 @@ pointz = builds(
 )
 
 
-
 def coords_2D_list(
     min_size: int = 1,
     max_size: int | None = None,
@@ -78,7 +78,6 @@ def coords_2D_list(
         min_size=min_size,
         max_size=max_size,
     )
-
 
 
 @pytest.mark.hypothesis
@@ -179,13 +178,16 @@ def test_MultiPoint_roundtrips(
     assert actual.oid == expected.oid
 
 
-
-def multipointM_from_xyms(point_ms: tuple[float, float, float | None], oid_: int) -> shp.MultiPointM:
+def multipointM_from_xyms(
+    point_ms: tuple[float, float, float | None], oid_: int
+) -> shp.MultiPointM:
     x_vals, y_vals, m_vals = zip(*point_ms)
     xy_vals = zip(x_vals, y_vals)
     return shp.MultiPointM(points=list(xy_vals), m=list(m_vals), oid=oid_)
 
+
 multipointm = builds(multipointM_from_xyms, lists(tuples(xs, ys, ms), min_size=1), oid)
+
 
 @pytest.mark.hypothesis
 @given(expected=multipointm, i=integers(min_value=1))
@@ -211,12 +213,19 @@ def test_MultiPointM_roundtrips(
     assert actual.oid == expected.oid
 
 
-def multipointZ_from_xyzms(pointz_ms: tuple[float, float, float, float | None], oid_: int) -> shp.MultiPointZ:
+def multipointZ_from_xyzms(
+    pointz_ms: tuple[float, float, float, float | None], oid_: int
+) -> shp.MultiPointZ:
     x_vals, y_vals, z_vals, m_vals = zip(*pointz_ms)
     xy_vals = zip(x_vals, y_vals)
-    return shp.MultiPointZ(points=list(xy_vals), z=list(z_vals), m=list(m_vals), oid=oid_)
+    return shp.MultiPointZ(
+        points=list(xy_vals), z=list(z_vals), m=list(m_vals), oid=oid_
+    )
 
-multipointz = builds(multipointZ_from_xyzms, lists(tuples(xs, ys, zs, ms), min_size=1), oid)
+
+multipointz = builds(
+    multipointZ_from_xyzms, lists(tuples(xs, ys, zs, ms), min_size=1), oid
+)
 
 
 @pytest.mark.hypothesis
@@ -240,12 +249,24 @@ def test_MultiPointZ_roundtrips(
     assert actual.points_3D == expected.points_3D
 
     assert actual.m == expected.m, f"{type(actual.m)=}, {type(expected.m)=}"
-    assert actual.z == expected.z,  f"{type(actual.z)=}, {type(expected.z)=}"
+    assert actual.z == expected.z, f"{type(actual.z)=}, {type(expected.z)=}"
     assert actual.oid == expected.oid
 
-polyline = builds(shp.Polyline, lines=lists(lists(tuples(xs, ys), min_size=1), min_size=1), oid=oid)
-polylinem = builds(shp.PolylineM, lines=lists(lists(tuples(xs, ys, ms), min_size=1), min_size=1), oid=oid)
-polylinez = builds(shp.PolylineZ, lines=lists(lists(tuples(xs, ys, zs, ms), min_size=1), min_size=1), oid=oid)
+
+polyline = builds(
+    shp.Polyline, lines=lists(lists(tuples(xs, ys), min_size=1), min_size=1), oid=oid
+)
+polylinem = builds(
+    shp.PolylineM,
+    lines=lists(lists(tuples(xs, ys, ms), min_size=1), min_size=1),
+    oid=oid,
+)
+polylinez = builds(
+    shp.PolylineZ,
+    lines=lists(lists(tuples(xs, ys, zs, ms), min_size=1), min_size=1),
+    oid=oid,
+)
+
 
 @pytest.mark.hypothesis
 @given(expected=polyline, i=integers(min_value=1))
@@ -267,8 +288,11 @@ def test_Polyline_roundtrips(
     assert isinstance(actual, shp.Polyline)
     assert actual.points_2D == expected.points_2D
 
-    assert actual.parts == expected.parts, f"{type(actual.parts)=}, {type(expected.parts)=}"
+    assert actual.parts == expected.parts, (
+        f"{type(actual.parts)=}, {type(expected.parts)=}"
+    )
     assert actual.oid == expected.oid
+
 
 @pytest.mark.hypothesis
 @given(expected=polylinem, i=integers(min_value=1))
@@ -290,9 +314,12 @@ def test_PolylineM_roundtrips(
     assert isinstance(actual, shp.PolylineM)
     assert actual.points_2D == expected.points_2D
 
-    assert actual.parts == expected.parts, f"{type(actual.parts)=}, {type(expected.parts)=}"
+    assert actual.parts == expected.parts, (
+        f"{type(actual.parts)=}, {type(expected.parts)=}"
+    )
     assert actual.m == expected.m, f"{type(actual.m)=}, {type(expected.m)=}"
     assert actual.oid == expected.oid
+
 
 @pytest.mark.hypothesis
 @given(expected=polylinez, i=integers(min_value=1))
@@ -314,15 +341,29 @@ def test_PolylineZ_roundtrips(
     assert isinstance(actual, shp.PolylineZ)
     assert actual.points_3D == expected.points_3D
 
-    assert actual.parts == expected.parts, f"{type(actual.parts)=}, {type(expected.parts)=}"
+    assert actual.parts == expected.parts, (
+        f"{type(actual.parts)=}, {type(expected.parts)=}"
+    )
     assert actual.m == expected.m, f"{type(actual.m)=}, {type(expected.m)=}"
-    assert actual.z == expected.z,  f"{type(actual.z)=}, {type(expected.z)=}"
+    assert actual.z == expected.z, f"{type(actual.z)=}, {type(expected.z)=}"
     assert actual.oid == expected.oid
 
+
 # Relies on Shape._ensure_polygon_rings_closed to close the Polygons
-polygon = builds(shp.Polygon, lines=lists(lists(tuples(xs, ys), min_size=1), min_size=1), oid=oid)
-polygonm = builds(shp.PolygonM, lines=lists(lists(tuples(xs, ys, ms), min_size=1), min_size=1), oid=oid)
-polygonz = builds(shp.PolygonZ, lines=lists(lists(tuples(xs, ys, zs, ms), min_size=1), min_size=1), oid=oid)
+polygon = builds(
+    shp.Polygon, lines=lists(lists(tuples(xs, ys), min_size=1), min_size=1), oid=oid
+)
+polygonm = builds(
+    shp.PolygonM,
+    lines=lists(lists(tuples(xs, ys, ms), min_size=1), min_size=1),
+    oid=oid,
+)
+polygonz = builds(
+    shp.PolygonZ,
+    lines=lists(lists(tuples(xs, ys, zs, ms), min_size=1), min_size=1),
+    oid=oid,
+)
+
 
 @pytest.mark.hypothesis
 @given(expected=polygon, i=integers(min_value=1))
@@ -344,8 +385,11 @@ def test_Polygon_roundtrips(
     assert isinstance(actual, shp.Polygon)
     assert actual.points_2D == expected.points_2D
 
-    assert actual.parts == expected.parts, f"{type(actual.parts)=}, {type(expected.parts)=}"
+    assert actual.parts == expected.parts, (
+        f"{type(actual.parts)=}, {type(expected.parts)=}"
+    )
     assert actual.oid == expected.oid
+
 
 @pytest.mark.hypothesis
 @given(expected=polygonm, i=integers(min_value=1))
@@ -367,9 +411,12 @@ def test_PolygonM_roundtrips(
     assert isinstance(actual, shp.PolygonM)
     assert actual.points_2D == expected.points_2D
 
-    assert actual.parts == expected.parts, f"{type(actual.parts)=}, {type(expected.parts)=}"
+    assert actual.parts == expected.parts, (
+        f"{type(actual.parts)=}, {type(expected.parts)=}"
+    )
     assert actual.m == expected.m, f"{type(actual.m)=}, {type(expected.m)=}"
     assert actual.oid == expected.oid
+
 
 @pytest.mark.hypothesis
 @given(expected=polygonz, i=integers(min_value=1))
@@ -391,23 +438,30 @@ def test_PolygonZ_roundtrips(
     assert isinstance(actual, shp.PolygonZ)
     assert actual.points_3D == expected.points_3D
 
-    assert actual.parts == expected.parts, f"{type(actual.parts)=}, {type(expected.parts)=}"
+    assert actual.parts == expected.parts, (
+        f"{type(actual.parts)=}, {type(expected.parts)=}"
+    )
     assert actual.m == expected.m, f"{type(actual.m)=}, {type(expected.m)=}"
-    assert actual.z == expected.z,  f"{type(actual.z)=}, {type(expected.z)=}"
+    assert actual.z == expected.z, f"{type(actual.z)=}, {type(expected.z)=}"
     assert actual.oid == expected.oid
 
-part_types = sampled_from(range(6)) # 0: Triangle Strip, ..., 5: Ring
+
+part_types = sampled_from(range(6))  # 0: Triangle Strip, ..., 5: Ring
+
 
 def multipatch_from_xyzms_and_types(
     xyzms_and_types: list[tuple[list[tuple[float, float, float, float | None]], int]],
     oid: int,
-    ) -> shp.MultiPatch:
+) -> shp.MultiPatch:
     xyzm_vals, p_types = zip(*xyzms_and_types)
-    return shp.MultiPatch(lines = xyzm_vals, partTypes = p_types, oid=oid)
+    return shp.MultiPatch(lines=xyzm_vals, partTypes=p_types, oid=oid)
+
 
 multipatch = builds(
     multipatch_from_xyzms_and_types,
-    lists(tuples(lists(tuples(xs, ys, zs, ms), min_size=1), part_types), min_size=1), oid)
+    lists(tuples(lists(tuples(xs, ys, zs, ms), min_size=1), part_types), min_size=1),
+    oid,
+)
 
 
 @pytest.mark.hypothesis
@@ -430,49 +484,56 @@ def test_MultiPatch_roundtrips(
     assert isinstance(actual, shp.MultiPatch)
     assert actual.points_3D == expected.points_3D
 
-    assert actual.parts == expected.parts, f"{type(actual.parts)=}, {type(expected.parts)=}"
+    assert actual.parts == expected.parts, (
+        f"{type(actual.parts)=}, {type(expected.parts)=}"
+    )
     assert actual.m == expected.m, f"{type(actual.m)=}, {type(expected.m)=}"
-    assert actual.z == expected.z,  f"{type(actual.z)=}, {type(expected.z)=}"
+    assert actual.z == expected.z, f"{type(actual.z)=}, {type(expected.z)=}"
     assert actual.oid == expected.oid
-    assert actual.partTypes == expected.partTypes, f"{type(actual.partTypes)=}, {type(expected.partTypes)=}"
+    assert actual.partTypes == expected.partTypes, (
+        f"{type(actual.partTypes)=}, {type(expected.partTypes)=}"
+    )
 
-MAX_FILE_SIZE_16bw = (1 << 31) - 1 # This bound comes from encoding the
-                                   # actual file size (in 16 bit words)
-                                   # as a 4 byte signed integer.
-MAX_NUM_SHAPES = (MAX_FILE_SIZE_16bw - 50) // 6 # Minus 100B header, 12 bytes
-                                                # per record (the minimum for
-                                                # a Null shape).
+
+MAX_FILE_SIZE_16bw = (1 << 31) - 1  # This bound comes from encoding the
+# actual file size (in 16 bit words)
+# as a 4 byte signed integer.
+MAX_NUM_SHAPES = (MAX_FILE_SIZE_16bw - 50) // 6  # Minus 100B header, 12 bytes
+# per record (the minimum for
+# a Null shape).
 
 shape_codes_names_and_strategies = [
-(0, "Null Shape", null_shapes),
-(1, "Point", point_2D),
-(3, "PolyLine", polyline),
-(5, "Polygon", polygon),
-(8, "MultiPoint", multipoint),
-(11, "PointZ", pointz),
-(13, "PolyLineZ", polylinez),
-(15, "PolygonZ", polygonz),
-(18, "MultiPointZ", multipointz),
-(21, "PointM", pointm),
-(23, "PolyLineM", polylinem),
-(25, "PolygonM", polygonm),
-(28, "MultiPointM", multipointm),
-(31, "MultiPatch", multipatch),
+    (0, "Null Shape", null_shapes),
+    (1, "Point", point_2D),
+    (3, "PolyLine", polyline),
+    (5, "Polygon", polygon),
+    (8, "MultiPoint", multipoint),
+    (11, "PointZ", pointz),
+    (13, "PolyLineZ", polylinez),
+    (15, "PolygonZ", polygonz),
+    (18, "MultiPointZ", multipointz),
+    (21, "PointM", pointm),
+    (23, "PolyLineM", polylinem),
+    (25, "PolygonM", polygonm),
+    (28, "MultiPointM", multipointm),
+    (31, "MultiPatch", multipatch),
 ]
 
+
 def code_and_shape_strategy_from_triple(t):
-    x, _name, shapes  = t
+    x, _name, shapes = t
     return tuples(
         just(x),
         lists(
             one_of(shapes, null_shapes),
-            min_size = 0, # Empty shp files are in the ESRI spec.
+            min_size=0,  # Empty shp files are in the ESRI spec.
             max_size=MAX_NUM_SHAPES,
         ),
     )
+
+
 codes_and_shapes_strategies = [
-    code_and_shape_strategy_from_triple(t)
-    for t in shape_codes_names_and_strategies
+    code_and_shape_strategy_from_triple(t) for t in shape_codes_names_and_strategies
 ]
 
 codes_and_shapes = one_of(codes_and_shapes_strategies)
@@ -482,32 +543,38 @@ def _assert_reader_matches_expected_shapes(r, code_ex, expected_shapes):
     assert r.shapeType == code_ex
 
     for actual, expected in itertools.zip_longest(r.shapes(), expected_shapes):
-
-        assert isinstance(actual, (shp.SHAPE_CLASS_FROM_SHAPETYPE[code_ex], shp.NullShape))
+        assert isinstance(
+            actual, (shp.SHAPE_CLASS_FROM_SHAPETYPE[code_ex], shp.NullShape)
+        )
         assert actual.points_3D == expected.points_3D
         # Don't assert actual.oid == expected.oid it's defined by
         # actual.oid indicates the order actual was written in, expected.oid
         # is not currently encoded (as we'd have to resort the entire Shapefile after each shape)
-        assert actual.parts == expected.parts, f"{type(actual.parts)=}, {type(expected.parts)=}"
+        assert actual.parts == expected.parts, (
+            f"{type(actual.parts)=}, {type(expected.parts)=}"
+        )
 
-        if (m := getattr(expected, "m", None)):
+        if m := getattr(expected, "m", None):
             assert actual.m == m, f"{type(actual.m)=}, expected {type(m)=}"
         else:
             assert not hasattr(actual, "m")
 
-        if (z := getattr(expected, "z", None)):
+        if z := getattr(expected, "z", None):
             assert actual.z == z, f"{type(actual.z)=}, expected {type(z)=}"
         else:
             assert not hasattr(actual, "z")
 
-        if (partTypes := getattr(expected, "partTypes", None)):
-            assert actual.partTypes == partTypes, f"{type(actual.partTypes)=}, expected {type(partTypes)=}"
+        if partTypes := getattr(expected, "partTypes", None):
+            assert actual.partTypes == partTypes, (
+                f"{type(actual.partTypes)=}, expected {type(partTypes)=}"
+            )
         else:
             assert not hasattr(actual, "partTypes")
 
+
 @pytest.mark.hypothesis
 @given(codes_and_shapes=codes_and_shapes)
-def test_shp_reader_writer_roundtrip(codes_and_shapes)-> None:
+def test_shp_reader_writer_roundtrip(codes_and_shapes) -> None:
 
     code_ex, expected_shapes = codes_and_shapes
     stream = io.BytesIO()
@@ -520,20 +587,19 @@ def test_shp_reader_writer_roundtrip(codes_and_shapes)-> None:
         _assert_reader_matches_expected_shapes(r, code_ex, expected_shapes)
 
 
-
 @pytest.mark.hypothesis
 @given(codes_and_shapes=codes_and_shapes)
-def test_shx_reader_writer_roundtrip(codes_and_shapes)-> None:
+def test_shx_reader_writer_roundtrip(codes_and_shapes) -> None:
     code_ex, expected_shapes = codes_and_shapes
 
     sizes_B = []
     offsets_B = []
-    offset_B = 100 # "Thus, the offset for the first record in the
-                   #  main file is 50 (16bw), given the 100-byte header. "
+    offset_B = 100  # "Thus, the offset for the first record in the
+    #  main file is 50 (16bw), given the 100-byte header. "
     shp_stream = io.BytesIO()
     shx_stream = io.BytesIO()
     with shp.ShpWriter(shp=shp_stream, shapeType=code_ex) as shp_w:
-        with shp.ShxWriter(shx=shx_stream, shp_writer = shp_w) as shx_w:
+        with shp.ShxWriter(shx=shx_stream, shp_writer=shp_w) as shx_w:
             for shape in expected_shapes:
                 offset_B, size_B = shp_w.shape(shape)
                 sizes_B.append(size_B)
@@ -546,19 +612,24 @@ def test_shx_reader_writer_roundtrip(codes_and_shapes)-> None:
         assert r.shape_lengths_B == sizes_B
 
 
-
 DBF_FIELD_TYPES = {
     "C": {},
-    "N": {"max_decimal" : 20, "max_length": 22},  # max length=23 to avoid error due to precision limit, e.g.:
-    "F": {"max_decimal" : 20, "max_length": 22},  # hypothesis.errors.InvalidArgument: max_value=100000000000000000000000
-                                                   # cannot be exactly represented as a float of
-                                                   # width 64 - use max_value=1e+23 instead.
+    "N": {
+        "max_decimal": 20,
+        "max_length": 22,
+    },  # max length=23 to avoid error due to precision limit, e.g.:
+    "F": {
+        "max_decimal": 20,
+        "max_length": 22,
+    },  # hypothesis.errors.InvalidArgument: max_value=100000000000000000000000
+    # cannot be exactly represented as a float of
+    # width 64 - use max_value=1e+23 instead.
     "L": {"max_length": 1},
     "D": {"min_length": 8, "max_length": 8},
 }
 
 
-ENCODINGS  = [
+ENCODINGS = [
     "ascii",
     "latin1",
     "utf-8",
@@ -567,16 +638,32 @@ ENCODINGS  = [
     "utf-32-le",
     "cp1140",
 ]
-POSSIBLY_NONINJECTIVE_CODECS = frozenset({
-    'big5', 'big5hkscs', 'cp932', 'cp949', 'cp950',
-    'euc_jp', 'euc_jis_2004', 'euc_kr', 'gb2312', 'gbk', 'gb18030',
-    'hz', 'iso2022_jp', 'iso2022_kr', 'shift_jis', 'shift_jis_2004'
-})
+POSSIBLY_NONINJECTIVE_CODECS = frozenset(
+    {
+        "big5",
+        "big5hkscs",
+        "cp932",
+        "cp949",
+        "cp950",
+        "euc_jp",
+        "euc_jis_2004",
+        "euc_kr",
+        "gb2312",
+        "gbk",
+        "gb18030",
+        "hz",
+        "iso2022_jp",
+        "iso2022_kr",
+        "shift_jis",
+        "shift_jis_2004",
+    }
+)
+
 
 @functools.cache
-def _exclude_chars() -> dict[str,list[str]]:
+def _exclude_chars() -> dict[str, list[str]]:
 
-    exclude_chars = {} #"iso2022" : ["\x1b"]}
+    exclude_chars = {}  # "iso2022" : ["\x1b"]}
     """
     Not sure if bug in hypothesis generation, in core library, or just the way it is:
 
@@ -609,8 +696,8 @@ def _exclude_chars() -> dict[str,list[str]]:
 
     """
 
-
     from encodings.aliases import aliases
+
     for enc in aliases.values():
         if enc in exclude_chars:
             continue
@@ -647,10 +734,9 @@ def _exclude_chars() -> dict[str,list[str]]:
             if decoded != char:
                 exclude_chars[enc].append(char)
 
-
-
-
     return exclude_chars
+
+
 # assert set(_encodings()) == {'utf_16_le', 'iso8859_7', 'cp437', 'iso2022_jp_3', 'shift_jis', 'cp775', 'cp1140',
 # 'cp861', 'iso8859_11', 'iso8859_9', 'euc_jp', 'utf_16', 'cp950', 'mac_cyrillic', 'mac_turkish', 'iso2022_jp_1', 'iso8859_10',
 # 'iso2022_jp_2004', 'cp866', 'mac_greek', 'hz', 'cp1257', 'cp037', 'cp863', 'iso8859_4', 'utf_16_be', 'gb18030', 'cp1250',
@@ -662,13 +748,15 @@ def _exclude_chars() -> dict[str,list[str]]:
 # 'utf_32', 'iso2022_jp_2', 'iso8859_16', 'mbcs', 'cp500', 'iso8859_2', 'cp949', 'cp852', 'utf_7', 'big5hkscs', 'johab'}
 
 
-def strings_of_supported_code_points(encoding: str, min_size: int=1, max_size: int=10):
+def strings_of_supported_code_points(
+    encoding: str, min_size: int = 1, max_size: int = 10
+):
 
     return text(
         alphabet=characters(
             codec=encoding,
             # https://en.wikipedia.org/wiki/Unicode_character_property#General_Category
-            exclude_categories=["Cs", "Co", "Cn"], # Cs - surrogates
+            exclude_categories=["Cs", "Co", "Cn"],  # Cs - surrogates
             exclude_characters=_exclude_chars().get(encoding, []),
         ),
         min_size=min_size,
@@ -676,7 +764,7 @@ def strings_of_supported_code_points(encoding: str, min_size: int=1, max_size: i
     )
 
 
-encodings = sampled_from(list(_exclude_chars())) # if IN_CI else ENCODINGS)
+encodings = sampled_from(list(_exclude_chars()))  # if IN_CI else ENCODINGS)
 
 
 @composite
@@ -695,7 +783,7 @@ def _dbf_fields_strategy(draw, encoding: str) -> dict[str, str | int]:
         max_length = max(max_length, min_length)
     max_decimal = bounds_dict.get("max_decimal", 0)
     size = draw(integers(min_value=min_length, max_value=max_length))
-    decimal = draw(integers(min_value=0, max_value=max(0,min(size - 3, max_decimal))))
+    decimal = draw(integers(min_value=0, max_value=max(0, min(size - 3, max_decimal))))
 
     return {"name": name, "field_type": field_type, "size": size, "decimal": decimal}
 
@@ -707,25 +795,28 @@ def encodings_and_dbf_fields(draw):
     field = draw(fields_strategy)
     return encoding, field
 
+
 def _get_fields_w_context(fields, codec, strict=False):
     for field in fields:
-        if (len(field["name"].encode(codec)) > 10 or
-            "\x00" in field["name"] or
-            (" " in field["name"] and not strict)
-            ):
+        if (
+            len(field["name"].encode(codec)) > 10
+            or "\x00" in field["name"]
+            or (" " in field["name"] and not strict)
+        ):
             if strict:
                 return pytest.raises(shp.DbfStringDataLoss), True
             return pytest.warns(shp.PossibleDataLoss), False
     return contextlib.nullcontext(), False
 
+
 def _get_fields_r_context(codec):
     # In utf-16-le and utf-32-le, many low code points encode
     # to code units ending in null bytes, causing warnings in field
     # names (which use trailing null bytes for padding).
-    normalised = codec.lower().replace("-","").replace("_","")
-    if (any(normalised.startswith(prefix) for prefix in ["utf16", "utf32"]) and
-        not codec.lower().endswith("-be")):
-
+    normalised = codec.lower().replace("-", "").replace("_", "")
+    if any(
+        normalised.startswith(prefix) for prefix in ["utf16", "utf32"]
+    ) and not codec.lower().endswith("-be"):
         return ignore_warnings(shp.PossibleDataLoss)
     return contextlib.nullcontext()
 
@@ -738,7 +829,9 @@ def test_dbf_Field_roundtrips(encoding_and_dbf_field: dict) -> None:
 
     encoding, field_kwargs = encoding_and_dbf_field
 
-    w_context, error_expected = _get_fields_w_context([field_kwargs], encoding, strict=True)
+    w_context, error_expected = _get_fields_w_context(
+        [field_kwargs], encoding, strict=True
+    )
 
     with w_context:
         expected = shp.Field.from_unchecked(
@@ -753,7 +846,6 @@ def test_dbf_Field_roundtrips(encoding_and_dbf_field: dict) -> None:
     stream.write(encoded)
     stream.seek(0)
 
-
     with _get_fields_r_context(encoding):
         actual = shp.Field.from_byte_stream(
             stream,
@@ -767,18 +859,21 @@ def test_dbf_Field_roundtrips(encoding_and_dbf_field: dict) -> None:
 
 ascii_printable = string.ascii_letters + string.digits + string.punctuation + " "
 
+
 def date_to_str(d: datetime.date) -> str:
     return d.strftime("%Y%m%d").zfill(8)
 
-def record_value_strat_for_field(name: str, field_type: str, size: int, decimal: int, encoding: str):
+
+def record_value_strat_for_field(
+    name: str, field_type: str, size: int, decimal: int, encoding: str
+):
 
     if field_type == "C":
         return strings_of_supported_code_points(encoding, 0, size)
     if field_type in {"N", "F"}:
-
         int_digits = size if decimal == 0 else size - decimal - 1
         min_int = -(10 ** (int_digits - 1) - 1)
-        max_int = 10 ** int_digits - 1
+        max_int = 10**int_digits - 1
 
         if decimal == 0:
             return integers(min_value=min_int, max_value=max_int)
@@ -800,14 +895,19 @@ def record_value_strat_for_field(name: str, field_type: str, size: int, decimal:
 
 def _dbf_encoding_fields_and_record_strategy(
     draw,
-    max_fields: int=10, # In DbfWriter.__init__, max_num_fields: int = 2046,
-    ):
+    max_fields: int = 10,  # In DbfWriter.__init__, max_num_fields: int = 2046,
+):
 
     encoding = draw(encodings)
 
-    fields = draw(lists(_dbf_fields_strategy(encoding), min_size=1, max_size=max_fields))
+    fields = draw(
+        lists(_dbf_fields_strategy(encoding), min_size=1, max_size=max_fields)
+    )
 
-    record_strategy = tuples(booleans(), *(record_value_strat_for_field(encoding=encoding, **field) for field in fields))
+    record_strategy = tuples(
+        booleans(),
+        *(record_value_strat_for_field(encoding=encoding, **field) for field in fields),
+    )
 
     return encoding, fields, record_strategy
 
@@ -815,11 +915,13 @@ def _dbf_encoding_fields_and_record_strategy(
 @composite
 def dbf_encoding_fields_and_records(
     draw,
-    max_fields=10, # In DbfWriter.__init__, max_num_fields: int = 2046,
+    max_fields=10,  # In DbfWriter.__init__, max_num_fields: int = 2046,
     max_records=20,
-    ):
+):
 
-    encoding, fields, record_strategy = _dbf_encoding_fields_and_record_strategy(draw, max_fields)
+    encoding, fields, record_strategy = _dbf_encoding_fields_and_record_strategy(
+        draw, max_fields
+    )
 
     records = draw(lists(record_strategy, min_size=0, max_size=max_records))
 
@@ -827,7 +929,9 @@ def dbf_encoding_fields_and_records(
 
 
 def _assert_reader_matches_expected_fields(r, expected_fields, writer_strict):
-    assert len(expected_fields) == len(r.data_fields), f"{expected_fields=}, {r.data_fields=}"
+    assert len(expected_fields) == len(r.data_fields), (
+        f"{expected_fields=}, {r.data_fields=}"
+    )
 
     for f_r, f_w in zip(r.data_fields, expected_fields):
         expected_name = f_w["name"]
@@ -837,14 +941,16 @@ def _assert_reader_matches_expected_fields(r, expected_fields, writer_strict):
         assert expected_name.startswith(f_r.name), f"{expected_name=}, {f_r.name=}"
         actual_field_dict = f_r._asdict()
         for k in ("field_type", "size", "decimal"):
-            assert actual_field_dict[k] == f_w[k], f"{k=}, {actual_field_dict[k]=}, {f_w[k]=}"
+            assert actual_field_dict[k] == f_w[k], (
+                f"{k=}, {actual_field_dict[k]=}, {f_w[k]=}"
+            )
 
-def _assert_reader_matches_expected_records(r, fields, written_records):
-    actual_records = r.records()
-    expected_records = [rec for rec in written_records if rec is not None]
-    assert len(expected_records) == len(actual_records), f"{expected_records=}, {actual_records=}"
+
+def _assert_actual_matches_expected_records(actual_records, expected_records, fields):
     for exp_rec, actual_rec in zip(expected_records, actual_records):
-        for expected, actual, field in itertools.zip_longest(exp_rec, actual_rec, fields):
+        for expected, actual, field in itertools.zip_longest(
+            exp_rec, actual_rec, fields
+        ):
             field_type = field["field_type"]
             decimal = field["decimal"]
             if field_type == "D":
@@ -854,13 +960,25 @@ def _assert_reader_matches_expected_records(r, fields, written_records):
                     actual = date_to_str(actual)
             elif field_type in ("N", "F") and decimal >= 1:
                 expected = float(format(expected, f".{decimal}f"))
-            assert actual == expected, f"{actual=}, {expected=}, {field_type=}, {type(actual)=}, {type(expected)=}"
+            assert actual == expected, (
+                f"{actual=}, {expected=}, {field_type=}, {type(actual)=}, {type(expected)=}"
+            )
 
 
-def _write_fields_and_records_to_strict(w, fields, records):
+def _assert_reader_matches_expected_records(r, fields, written_records):
+    actual_records = r.records()
+    expected_records = [rec for (del_flag, rec) in written_records]
+    assert len(expected_records) == len(actual_records), (
+        f"{expected_records=}, {actual_records=}"
+    )
+    _assert_actual_matches_expected_records(actual_records, expected_records, fields)
+
+
+def _write_fields_and_records_to_strict(
+    w, fields, records, use_del_flags: bool = False
+):
 
     field_indices, written_records = set(), []
-
 
     for i, field in enumerate(fields):
         try:
@@ -873,31 +991,35 @@ def _write_fields_and_records_to_strict(w, fields, records):
     if not field_indices:
         return None, None
 
+    if use_del_flags:
+
+        def write_rec(del_flag, rec_list):
+            w._record(rec_list, set_deletion_flag=del_flag)
+    else:
+
+        def write_rec(del_flag, rec_list):
+            w.record(*rec_list)
 
     for record in records:
         del_flag = record[0]
-        rec_list = [
-            val
-            for i, val in enumerate(record[1:])
-            if i in field_indices
-        ]
+        rec_list = [val for i, val in enumerate(record[1:]) if i in field_indices]
         try:
-            w.record(*rec_list)
+            write_rec(del_flag, rec_list)
         except shp.DbfStringDataLoss:
-            written_records.append(None)
+            pass
         else:
-            written_records.append(rec_list)
-
+            written_records.append((del_flag, rec_list))
 
     written_fields = [field for i, field in enumerate(fields) if i in field_indices]
 
     return written_fields, written_records
 
+
 @pytest.mark.hypothesis
 @pytest.mark.hypothesis_dbf
 @settings(suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large])
 @given(codec_fields_and_records=dbf_encoding_fields_and_records())
-def test_dbf_reader_writer_roundtrip(codec_fields_and_records)-> None:
+def test_dbf_reader_writer_roundtrip(codec_fields_and_records) -> None:
     codec, fields, records = codec_fields_and_records
     stream = io.BytesIO()
 
@@ -905,13 +1027,14 @@ def test_dbf_reader_writer_roundtrip(codec_fields_and_records)-> None:
     # exceptions inside them, when iterating on the test code
     w = shp.DbfWriter(dbf=stream, encoding=codec, strict=True)
 
-    written_fields, written_records = _write_fields_and_records_to_strict(w, fields, records)
+    written_fields, written_records = _write_fields_and_records_to_strict(
+        w, fields, records
+    )
 
     if not written_fields or written_records is None:
         return
 
     w.close()
-
 
     with _get_fields_r_context(codec), shp.DbfReader(dbf=stream, encoding=codec) as r:
         _assert_reader_matches_expected_fields(r, written_fields, True)
@@ -921,7 +1044,9 @@ def test_dbf_reader_writer_roundtrip(codec_fields_and_records)-> None:
 @composite
 def codes_codecs_fields_shapes_and_records(draw):
     code, shapes = draw(codes_and_shapes)
-    encoding, fields, records_strategy = _dbf_encoding_fields_and_record_strategy(draw, max_fields=10)
+    encoding, fields, records_strategy = _dbf_encoding_fields_and_record_strategy(
+        draw, max_fields=10
+    )
     N = len(shapes)
     records = [draw(records_strategy) for _ in range(N)]
 
@@ -932,15 +1057,23 @@ def codes_codecs_fields_shapes_and_records(draw):
 @pytest.mark.hypothesis_dbf
 @settings(suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large])
 @given(codes_codecs_fields_shapes_and_records=codes_codecs_fields_shapes_and_records())
-def test_shapefile_reader_writer_roundtrip(codes_codecs_fields_shapes_and_records)-> None:
+def test_shapefile_reader_writer_roundtrip(
+    codes_codecs_fields_shapes_and_records,
+) -> None:
 
     code_ex, encoding, fields, shapes, records = codes_codecs_fields_shapes_and_records
-    streams = {"shp" : io.BytesIO(), "shx" : io.BytesIO(), "dbf" : io.BytesIO(),}
-    w = shp.Writer(shapeType = code_ex, encoding=encoding, strict=True, **streams)
+    streams = {
+        "shp": io.BytesIO(),
+        "shx": io.BytesIO(),
+        "dbf": io.BytesIO(),
+    }
+    w = shp.Writer(shapeType=code_ex, encoding=encoding, strict=True, **streams)
 
     expected_shapes = []
 
-    written_fields, written_records = _write_fields_and_records_to_strict(w, fields, records)
+    written_fields, written_records = _write_fields_and_records_to_strict(
+        w, fields, records
+    )
 
     if not written_fields:
         try:
@@ -949,9 +1082,7 @@ def test_shapefile_reader_writer_roundtrip(codes_codecs_fields_shapes_and_record
             pass
         return
 
-    for shape, written_record in zip(shapes, written_records):
-        if written_record is None:
-            continue
+    for shape, (del_flag, written_record) in zip(shapes, written_records):
         w.shape(shape)
         expected_shapes.append(shape)
 

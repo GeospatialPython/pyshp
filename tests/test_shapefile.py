@@ -7,9 +7,9 @@ import datetime
 import io
 import json
 import os.path
-from pathlib import Path
 import shutil
 import struct
+from pathlib import Path
 
 # third party deps
 import pytest
@@ -1336,7 +1336,9 @@ def test_reader_corrupt_files(tmp_path):
             stopped = sf.dbf.tell()
             sf.dbf.seek(0, 2)
             end = sf.dbf.tell()
-            assert (end - stopped) == 5 + 1 # length of byte string above, plus .dbf EOF byte
+            assert (
+                end - stopped
+            ) == 5 + 1  # length of byte string above, plus .dbf EOF byte
             # assert that shapes are read without error
             assert len(sf.shapes()) == 10
             # assert that didn't read the extra junk data
@@ -1344,6 +1346,7 @@ def test_reader_corrupt_files(tmp_path):
             sf.shp.seek(0, 2)
             end = sf.shp.tell()
             assert (end - stopped) == 5
+
 
 @pytest.mark.timeout(10)
 @pytest.mark.parametrize("corrupt_shape_length_16bw", [-4, -1])
@@ -1357,13 +1360,11 @@ def test_reader_corrupt_shape_record_header(corrupt_shape_length_16bw: int):
     # 4B more into Shape record header is its record length.
     stream.seek(0)
     stream.seek(104)
-    stream.write(struct.pack(">i",corrupt_shape_length_16bw))
+    stream.write(struct.pack(">i", corrupt_shape_length_16bw))
     stream.seek(0)
     with pytest.raises(shapefile.CorruptShpShapeRecord):
         with shapefile.Reader(shp=stream) as reader:
             reader.shape(i=-1)
-
-
 
 
 def test_bboxfilter_shape():
@@ -1587,13 +1588,14 @@ def test_write_field_name_below_limit(tmpdir):
         assert len(fields[0][0]) == 5
         assert len(fields[1][0]) == 9
 
+
 def test_write_field_names_above_limit_non_strict(tmpdir):
     filename = tmpdir.join("test.shp").strpath
     with shapefile.Writer(filename, strict=False) as w:
-        w.field("a" * 10, "C") # at length limit
-        for l in [11, 20]: # 1 over, and twice the limit
+        w.field("a" * 10, "C")  # at length limit
+        for length in [11, 20]:  # 1 over, and twice the limit
             with pytest.warns(shapefile.PossibleDataLoss):
-                w.field("a" * l, "C")
+                w.field("a" * length, "C")
 
     with shapefile.Reader(filename) as reader:
         fields = reader.fields[1:]
@@ -1601,14 +1603,14 @@ def test_write_field_names_above_limit_non_strict(tmpdir):
         assert len(fields[1][0]) == 10
         assert len(fields[2][0]) == 10
 
+
 def test_write_field_names_above_limit_strict(tmpdir):
     filename = tmpdir.join("test.shp").strpath
     with shapefile.Writer(filename, strict=True) as writer:
-        writer.field("a" * 10, "C") # at length limit
-        for l in [11, 20]: # at 1 over length limitand twice the limit
+        writer.field("a" * 10, "C")  # at length limit
+        for length in [11, 20]:  # at 1 over length limitand twice the limit
             with pytest.raises(ValueError):
-                writer.field("a" * l, "C")
-
+                writer.field("a" * length, "C")
 
 
 def test_write_shp_only(tmpdir):
@@ -2051,15 +2053,20 @@ def test_write_multipatch(tmpdir):
 
     w.close()
 
-DATES = [datetime.date(*triple) for triple in [
-    (2000,1,1),
-]]
+
+DATES = [
+    datetime.date(*triple)
+    for triple in [
+        (2000, 1, 1),
+    ]
+]
+
 
 @pytest.mark.parametrize("expected_date", DATES)
 def test_round_trip_dbf_date_record(expected_date):
     stream = io.BytesIO()
     dbf_w = shapefile.DbfWriter(dbf=stream)
-    dbf_w.field("Date","D")
+    dbf_w.field("Date", "D")
     dbf_w.record(expected_date)
     dbf_w.close()
 
@@ -2067,32 +2074,41 @@ def test_round_trip_dbf_date_record(expected_date):
     dbf_r.record(0)[0] == expected_date
     dbf_r.close()
 
+
 FIELD_VALUE_ERRORS = [
     (" ", 1, "utf-8", "strict"),
 ]
 
+
 @pytest.mark.parametrize("value,encoded_len,codec,errors", FIELD_VALUE_ERRORS)
-def test_encode_dbf_field_padding_bytes_errors(value,encoded_len,codec,errors):
+def test_encode_dbf_field_padding_bytes_errors(value, encoded_len, codec, errors):
     s = io.BytesIO()
     w = shapefile.DbfWriter(dbf=s, encoding=codec, encodingErrors=errors, strict=True)
-    w.field("name","C", size=len(value))
+    w.field("name", "C", size=len(value))
     with pytest.raises(shapefile.DbfStringDataLoss):
         w.record(value)
     w.close()
 
+
 LONG_FIELD_NAMES = [
-    ("ÀÀÀÀ०", 8, "utf-8", "strict"),  # Encoded bytes are corrupted if truncated to 10 bytes
+    (
+        "ÀÀÀÀ०",
+        8,
+        "utf-8",
+        "strict",
+    ),  # Encoded bytes are corrupted if truncated to 10 bytes
 ]
 
+
 @pytest.mark.parametrize("name,encoded_len,codec,errors", LONG_FIELD_NAMES)
-def test_encode_dbf_field_name_truncation(name,encoded_len,codec,errors):
+def test_encode_dbf_field_name_truncation(name, encoded_len, codec, errors):
     stream = io.BytesIO()
     w = shapefile.DbfWriter(
         stream,
         encoding=codec,
         encodingErrors=errors,
-        strict = False,
-        )
+        strict=False,
+    )
     with pytest.warns(shapefile.PossibleDataLoss):
         w.field(name=name)
     field = w.fields[0]
@@ -2106,20 +2122,38 @@ def test_encode_dbf_field_name_truncation(name,encoded_len,codec,errors):
 
 
 TEST_ENCODING_WARNINGS_FIELD_NAMES = [
-    ("A", 2, "utf-16-le", "strict"),  # Encoded bytes end in null byte (second byte in low end UTF16 code unit)
-    ("ABC", 6, "utf-16-le", "strict"),  # Encoded bytes end in null byte (second byte in low end UTF16 code unit)
-    ("ABCDE", 10, "utf-16-le", "strict"),  # Encoded bytes end in null byte (second byte in low end UTF16 code unit)
+    (
+        "A",
+        2,
+        "utf-16-le",
+        "strict",
+    ),  # Encoded bytes end in null byte (second byte in low end UTF16 code unit)
+    (
+        "ABC",
+        6,
+        "utf-16-le",
+        "strict",
+    ),  # Encoded bytes end in null byte (second byte in low end UTF16 code unit)
+    (
+        "ABCDE",
+        10,
+        "utf-16-le",
+        "strict",
+    ),  # Encoded bytes end in null byte (second byte in low end UTF16 code unit)
 ]
 
-@pytest.mark.parametrize("name,encoded_len,codec,errors", TEST_ENCODING_WARNINGS_FIELD_NAMES)
-def test_encode_dbf_field_name_padding(name,encoded_len,codec,errors):
+
+@pytest.mark.parametrize(
+    "name,encoded_len,codec,errors", TEST_ENCODING_WARNINGS_FIELD_NAMES
+)
+def test_encode_dbf_field_name_padding(name, encoded_len, codec, errors):
     stream = io.BytesIO()
     w = shapefile.DbfWriter(
         stream,
         encoding=codec,
         encodingErrors=errors,
-        strict = True,
-        )
+        strict=True,
+    )
     w.field(name=name)
     field = w.fields[0]
     assert name.startswith(field.name)
@@ -2127,27 +2161,36 @@ def test_encode_dbf_field_name_padding(name,encoded_len,codec,errors):
     w.close()
 
     with pytest.warns(shapefile.PossibleDataLoss):
-        r = shapefile.DbfReader(stream, encoding=codec, encodingErrors=errors, strict=False)
+        r = shapefile.DbfReader(
+            stream, encoding=codec, encodingErrors=errors, strict=False
+        )
     assert r.fields[1].name == field.name
     r.close()
 
+
 NON_ASCII_FIELD_NAMES = [
-    ("囊萤映雪", 8, 'utf-16-be', "strict"), # Issue 421.  Encoded bytes contain an ascii space (0x20) so by applying
-                                           # encoded.replace(b" ",b"_") the text is corrupted from
-                                           # "囊萤映雪" ("Studying by the light of fireflies and snow")
-                                           # to: "囊萤晟雪" ("Gathering Fireflies and Flourishing Snow")
-                                           # (English translation from Google Translate).
+    (
+        "囊萤映雪",
+        8,
+        "utf-16-be",
+        "strict",
+    ),  # Issue 421.  Encoded bytes contain an ascii space (0x20) so by applying
+    # encoded.replace(b" ",b"_") the text is corrupted from
+    # "囊萤映雪" ("Studying by the light of fireflies and snow")
+    # to: "囊萤晟雪" ("Gathering Fireflies and Flourishing Snow")
+    # (English translation from Google Translate).
 ]
 
+
 @pytest.mark.parametrize("name,encoded_len,codec,errors", NON_ASCII_FIELD_NAMES)
-def test_encode_dbf_field_name_corruption(name,encoded_len,codec,errors):
+def test_encode_dbf_field_name_corruption(name, encoded_len, codec, errors):
     stream = io.BytesIO()
     w = shapefile.DbfWriter(
         stream,
         encoding=codec,
         encodingErrors=errors,
-        strict = True,
-        )
+        strict=True,
+    )
     w.field(name=name)
     field = w.fields[0]
     assert name.startswith(field.name)
@@ -2158,26 +2201,35 @@ def test_encode_dbf_field_name_corruption(name,encoded_len,codec,errors):
     assert r.fields[1].name == field.name
     r.close()
 
-TEST_STR_VALUES = LONG_FIELD_NAMES + TEST_ENCODING_WARNINGS_FIELD_NAMES + NON_ASCII_FIELD_NAMES
+
+TEST_STR_VALUES = (
+    LONG_FIELD_NAMES + TEST_ENCODING_WARNINGS_FIELD_NAMES + NON_ASCII_FIELD_NAMES
+)
+
 
 @pytest.mark.parametrize("value,encoded_len,codec,errors", TEST_STR_VALUES)
-def test_encode_dbf_field_values(value,encoded_len,codec,errors):
+def test_encode_dbf_field_values(value, encoded_len, codec, errors):
     stream = io.BytesIO()
     w = shapefile.DbfWriter(
         stream,
         encoding=codec,
         encodingErrors=errors,
-        strict = False,
-        )
+        strict=False,
+    )
     w.field("name", "C")
     w.record(value)
     w.close()
     WARNS = codec.lower() == "utf-16-le" and value.isascii()
-    context = pytest.warns(shapefile.PossibleDataLoss) if WARNS else contextlib.nullcontext()
+    context = (
+        pytest.warns(shapefile.PossibleDataLoss) if WARNS else contextlib.nullcontext()
+    )
     with context:
-        r = shapefile.DbfReader(stream, encoding=codec, encodingErrors=errors, strict=False)
+        r = shapefile.DbfReader(
+            stream, encoding=codec, encodingErrors=errors, strict=False
+        )
         assert r.record(0)[0] == value
     r.close()
+
 
 @pytest.fixture
 def tmp_latin1_shapefile_shp(tmp_path):
@@ -2189,13 +2241,16 @@ def tmp_latin1_shapefile_shp(tmp_path):
     test_shapefile = test_shapefile_dir / f"{name}.shp"
     return test_shapefile
 
+
 ENCODINGS_AND_CONTEXTS = [
     ("latin1", contextlib.nullcontext()),
     ("utf8", pytest.raises(shapefile.dbfFileException)),
 ]
+
+
 @pytest.mark.parametrize("encoding, context", ENCODINGS_AND_CONTEXTS)
 def test_read_latin1_shapefile(encoding, context, tmp_latin1_shapefile_shp):
-    """ Extend the smoke test in README.md doctests """
+    """Extend the smoke test in README.md doctests"""
 
     assert tmp_latin1_shapefile_shp.is_file()
 
@@ -2204,20 +2259,21 @@ def test_read_latin1_shapefile(encoding, context, tmp_latin1_shapefile_shp):
         rec = r.record(0)
     r.close()
     if encoding == "latin1":
-        assert rec == [2, u'Ñandú']
+        assert rec == [2, "Ñandú"]
+
 
 @pytest.mark.parametrize("encoding, context", ENCODINGS_AND_CONTEXTS)
 def test_read_latin1_shapefile_cpg_file(encoding, context, tmp_latin1_shapefile_shp):
-    """ Extend the smoke test in README.md doctests """
+    """Extend the smoke test in README.md doctests"""
 
     assert tmp_latin1_shapefile_shp.is_file()
 
     cpg_file = tmp_latin1_shapefile_shp.with_suffix(".cpg")
-    cpg_file.write_text(encoding.upper().replace("_","-"))
+    cpg_file.write_text(encoding.upper().replace("_", "-"))
 
     r = shapefile.Reader(tmp_latin1_shapefile_shp)
     with context:
         rec = r.record(0)
     r.close()
     if encoding == "latin1":
-        assert rec == [2, u'Ñandú']
+        assert rec == [2, "Ñandú"]
