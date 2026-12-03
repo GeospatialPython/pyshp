@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterable
 from os import PathLike
 from pathlib import Path
 from tempfile import TemporaryFile as TempF
-from typing import cast, Iterable
+from typing import cast
 
 import shapefile
 
@@ -86,7 +86,7 @@ for file_path in SHAPEFILES.values():
 COLS_WIDTHS = (22, 10)
 
 reader_benchmarks = {
-    test_name : functools.partial(
+    test_name: functools.partial(
         benchmark,
         name=f"Read {test_name}",
         func=functools.partial(open_shapefile_with_PyShp, target=target),
@@ -98,7 +98,7 @@ reader_benchmarks = {
 # Require fields and shapeRecords to first have been populated
 # from data from previously running the reader_benchmarks
 writer_benchmarks = {
-    test_name : functools.partial(
+    test_name: functools.partial(
         benchmark,
         name=f"Write {test_name}",
         func=functools.partial(write_shapefile_with_PyShp, target=target),
@@ -123,11 +123,13 @@ def run(
             run_count=run_count,
         )
 
+
 def main():
     print("Reader tests:")
     run(1, reader_benchmarks.values())  # type: ignore [arg-type]
     print("\n\nWriter tests:")
     run(1, writer_benchmarks.values())  # type: ignore [arg-type]
+
 
 if __name__ == "__main__":
     main()

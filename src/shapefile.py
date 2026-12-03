@@ -21,7 +21,14 @@ import tempfile
 import time
 import warnings
 import zipfile
-from collections.abc import Container, Iterable, Iterator, Reversible, Sequence
+from collections.abc import (
+    Callable,
+    Container,
+    Iterable,
+    Iterator,
+    Reversible,
+    Sequence,
+)
 from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -3034,6 +3041,17 @@ def _check_file_length(
     warnings.warn(msg, category=PossiblyCorruptFileHeader)
 
 
+IndexedDeletionFlag = tuple[int, bytes]
+
+
+def _is_del_flag_marked(del_flag: bytes) -> bool:
+    return del_flag == b"*"
+
+
+def _is_rec_not_active(del_flag: bytes) -> bool:
+    return del_flag != b" "
+
+
 class DbfReader(_HasExitStack):
     """Reads a dbf file's fields and records."""
 
@@ -3059,7 +3077,10 @@ class DbfReader(_HasExitStack):
 
         self.data_fields: list[Field] = []
         self._fieldLookup: dict[str, int] = {}
-        self._deletion_flags: dict[int, bytes] | None = None
+        # Use a dict[int, bytes] instead of list[bytes] so
+        # cache entries can be added in any order.
+        self._deletion_flags_cache: dict[int, bytes] = {}
+        self._undeleted_records_indices: list[int] = []
         self._continuous_undeleted_runs: list[list[int]] | None = None
 
         self._dbfHeader()
@@ -3144,20 +3165,48 @@ class DbfReader(_HasExitStack):
         self._fullRecStruct = recStruct
         self._fullRecLookup = recLookup
 
+    @functools.cache  # Only read through record headers at most once.
+    def _deletion_flags_gen(self) -> Iterator[IndexedDeletionFlag]:
+        for i in range(self.numRecords):
+            self.seek_to_rec(i)
+            deletion_flag = self.file.read(1)
+            if not self._is_deleted(deletion_flag):
+                self._undeleted_records_indices.append(i)
+            self._deletion_flags_cache[i] = deletion_flag
+            yield i, deletion_flag
+
+    def record_deletion_flag(self, index: int) -> IndexedDeletionFlag:
+        while index < 0 or index >= len(self._deletion_flags_cache):
+            try:
+                next(self._deletion_flags_gen())
+            except StopIteration:
+                break
+        return index, self._deletion_flags_cache[index]
+
+    def deletion_flags_gen(self) -> Iterator[IndexedDeletionFlag]:
+        yield from self._deletion_flags_cache.items()
+        yield from self._deletion_flags_gen()
+
+    _is_deleted: Callable[[bytes], bool] = staticmethod(_is_del_flag_marked)
+
+    def _nth_undeleted_rec_index(self, n: int) -> int | None:
+        while n < 0 or n >= len(self._undeleted_records_indices):
+            try:
+                next(self._deletion_flags_gen())
+            except StopIteration:
+                break
+        if n >= len(self._undeleted_records_indices):
+            return None
+        return self._undeleted_records_indices[n]
+
     @functools.cache
     def find_deletion_flagged_records(self) -> None:
         current_pos = self.file.tell()
 
-        self._deletion_flags = {}
         self._continuous_undeleted_runs = []
         current_run: list[int] = []
 
-        for i in range(self.numRecords):
-            self.seek_to_rec(i)
-            deletion_flag = self.file.read(1)
-
-            self._deletion_flags[i] = deletion_flag
-
+        for i, deletion_flag in self.deletion_flags_gen():
             if deletion_flag == b"*":
                 self._continuous_undeleted_runs.append(current_run)
                 current_run = []
@@ -3265,7 +3314,7 @@ class DbfReader(_HasExitStack):
         recLookup: dict[str, int],
         recStruct: Struct,
         oid: int | None = None,
-        ignore_deletion_flag: bool = False,
+        include_deleted: bool = False,
     ) -> _Record | None:
         """Reads and returns a dbf record row as a list of values. Requires self.file
         to already be pointing to the start of the record (e.g. from a previous call
@@ -3282,13 +3331,13 @@ class DbfReader(_HasExitStack):
             self.file.read(recStruct.size)
         )
 
-        if deletion_flag == b"*":
+        if _is_del_flag_marked(deletion_flag):
             # "The byte's value is a space (0x20), if the record is active,
             # or an asterisk (0x2A), if the record is deleted. "
             # https://en.wikipedia.org/wiki/.dbf#Database_records
-            if not ignore_deletion_flag:
+            if not include_deleted:
                 return None
-        elif deletion_flag != b" " and not ignore_deletion_flag:
+        elif _is_rec_not_active(deletion_flag) and not include_deleted:
             msg = (
                 f"On record: {oid}, deletion flag not marked for deletion (not b'*') "
                 f"but also not an ascii space( not b' ').  Got: {deletion_flag!r}"
@@ -3378,7 +3427,7 @@ class DbfReader(_HasExitStack):
         fields: list[str] | None = None,
         ignore_deletion_flag: bool = False,
     ) -> _Record | None:
-        """Returns a specific dbf record based on the supplied index.
+        """Returns a specific dbf record based on the supplied index i.
         To only read some of the fields, specify the 'fields' arg as a
         list of one or more fieldnames.
 
@@ -3393,8 +3442,40 @@ class DbfReader(_HasExitStack):
             fieldTuples=fieldTuples,
             recLookup=recLookup,
             recStruct=recStruct,
-            ignore_deletion_flag=ignore_deletion_flag,
+            include_deleted=ignore_deletion_flag,
         )
+
+    def _undeleted_record(
+        self,
+        n: int,
+    ) -> _Record | None:
+        """Returns either the undeleted dbf record of index n (as
+        determined by self._is_deleted) or None if there are
+        fewer than n+1 undeleted records.
+        """
+        i = self._nth_undeleted_rec_index(n)
+        if i is None:
+            # n too big; fewer than n+1 undeleted records.
+            return None
+        rec = self.record(i, ignore_deletion_flag=True)
+        del_flag = None if rec is None else rec.deletion_flag
+        if del_flag is None or not self._is_deleted(del_flag):
+            msg = (
+                f"{n}th 'undeleted' record at index {i} has deletion flag: {del_flag!r}, "
+                f"current predicate: {self._is_deleted}. "
+                f"Cached deletion flag: "
+                f"Has the list: self._undeleted_records_indices been mutated? "
+            )
+            if del_flag != b"*":
+                msg += "Was self._is_deleted changed? "
+            if i in self._deletion_flags_cache:
+                msg += f"Cached deletion flag for rec {i}: {self._deletion_flags_cache[i]!r} "
+            else:
+                msg += f"No cached deletion flag found for rec {i} "
+            if self.strict:
+                raise dbfFileException(msg)
+            warnings.warn(msg)
+        return rec
 
     def records(
         self,

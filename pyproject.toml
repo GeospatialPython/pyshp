@@ -114,7 +114,7 @@ exclude = [
     "node_modules",
     "site-packages",
     "venv",
-    "tests",
+    "tests/shapefiles",
 ]
 
 # Same as Black.

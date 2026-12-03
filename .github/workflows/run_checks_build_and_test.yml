@@ -40,6 +40,34 @@ jobs:
       run: uvx mypy --strict ./src/shapefile.py
 
 
+  matrix-extras:
+    # There is limited availability of Mac OS ARM runners so only
+    # test on that OS on the parent project on main
+    runs-on: ubuntu-latest
+
+    outputs:
+      property_tests: ${{ steps.property_tests.outputs.include }}
+      pytest_and_doctests: ${{ steps.pytest_and_doctests.outputs.include }}
+
+    steps:
+      - name: Only run property tests on MacOS, on GeospatialPython/pyshp main branch
+        id: property_tests
+        run: |
+          if [[ "${{ github.repository }}" == "GeospatialPython/pyshp" && "${{ github.ref }}" == "refs/heads/main" ]]; then
+            echo 'include=[{"python-version": "3.15", "os": "macos-latest"}, {"python-version": "3.15", "os": "windows-latest"}]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'include=[{"python-version": "3.15", "os": "windows-latest"}]' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Only run Doctests and PyTest tests on MacOS, on GeospatialPython/pyshp main branch
+        id: pytest_and_doctests
+        run: |
+          if [[ "${{ github.repository }}" == "GeospatialPython/pyshp" && "${{ github.ref }}" == "refs/heads/main" ]]; then
+            echo 'include=[{"python-version": "3.15", "os": "macos-latest"}]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'include=[]' >> "$GITHUB_OUTPUT"
+          fi
+
   build_wheel_and_sdist:
     runs-on: ubuntu-latest
     steps:
@@ -51,7 +79,7 @@ jobs:
       uses: ./.github/actions/build_wheel_and_sdist
 
   property-based_tests:
-    needs: build_wheel_and_sdist
+    needs: [build_wheel_and_sdist, matrix-extras]
     strategy:
       fail-fast: false
       matrix:
@@ -66,11 +94,7 @@ jobs:
         os: [
           "ubuntu-latest",
         ]
-        include:
-          - python-version: "3.15"
-            os: "windows-latest"
-          - python-version: "3.15"
-            os: "macos-latest"
+        include: ${{ fromJSON(needs.matrix-extras.outputs.property_tests) }}
 
     runs-on: ${{ matrix.os }}
     steps:
@@ -90,7 +114,7 @@ jobs:
         pyshp_repo_directory: ./Pyshp
 
   Pytest_and_doctests:
-    needs: build_wheel_and_sdist
+    needs: [build_wheel_and_sdist, matrix-extras]
     strategy:
       fail-fast: false
       matrix:
@@ -106,9 +130,7 @@ jobs:
           "ubuntu-latest",
           "windows-latest",
         ]
-        include:
-          - python-version: "3.15"
-            os: "macos-latest"
+        include: ${{ fromJSON(needs.matrix-extras.outputs.pytest_and_doctests) }}
 
     runs-on: ${{ matrix.os }}
     steps:
