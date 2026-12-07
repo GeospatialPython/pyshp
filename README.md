@@ -11,8 +11,8 @@ The Python Shapefile Library (PyShp) reads and writes ESRI Shapefiles in pure Py
 
 - **Author**: [Joel Lawhead](https://github.com/GeospatialPython)
 - **Maintainers**: [James Parrott](https://github.com/JamesParrott) & [Karim Bahgat](https://github.com/karimbahgat)
-- **Version**: 3.1.12.dev
-- **Date**: 1st Dec 2026
+- **Version**: 3.1.12
+- **Date**: 7th Dec 2026
 - **License**: [MIT](https://github.com/GeospatialPython/pyshp/blob/master/LICENSE.TXT)
 
 ## Contents
@@ -97,7 +97,19 @@ part of your geospatial project.
 # Recent version Changes
 See also the Older version Changes section below
 
-## 3.1.12.dev
+## 3.1.12
+### Small breaking changes
+ - DbfReader.deletion_flags_gen and find_deletion_flagged_records are replaced by the new
+   methods/properties: undeleted_record, nth_undeleted_rec_index
+   cache_all_deletion_flags, get_num_deleted_records, and undeleted_records_indices.
+ - When Records with deletion flags are skipped by Reader.iterShapeRecords (without a bbox), the
+   corresponding shape is now skipped too.  The only known creator of shapefiles with deleted records
+   is GDAL.  When GDAL sets the deletion flag, it interprets it as applying to the shape too.  And by
+   default it repacks the whole shapefile with such deleted records and shapes removed anyway. So it
+   is thought this behaviour is a longstanding bug.  (it would be reasonable to restore skipping records
+   but not shapes, with an opt in, or by default if the following conditions being met prove a-priori
+   that doing so would balance the shapefile: i) the .shx file is present, ii) the user has scanned
+   the .dbf file records' del flags, iii) num records  - num records with their deletion flags marked == num shapes).
 
 ## 3.1.11
 ### Feature/bug fix
@@ -108,14 +120,6 @@ See also the Older version Changes section below
  - Python 3.9 dropped
 ### Code quality
  - Typos and spelling mistakes fixed.  Codespell now run in pre-commit (& CI).
-
-## 3.1.10
-### Features
- - DbfReader and ShxReader can analyse deleted records and lazily deleted shapes, respectively
-### Docs
- - Added license, and PyPi version + downloads status badges (@fizzahussain)
-### Testing
- - Test fewer Python versions on MacOS due to low runner availability (highest and lowest supported CPythons only)
 
 
 # The Basics
@@ -1529,6 +1533,14 @@ Zac Miller
 ```
 
 # Older version changes
+
+## 3.1.10
+### Features
+ - DbfReader and ShxReader can analyse deleted records and lazily deleted shapes, respectively
+### Docs
+ - Added license, and PyPi version + downloads status badges (@fizzahussain)
+### Testing
+ - Test fewer Python versions on MacOS due to low runner availability (highest and lowest supported CPythons only)
 
 ## 3.1.9
 ### Bug fix
