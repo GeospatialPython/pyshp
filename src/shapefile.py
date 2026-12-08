@@ -4648,10 +4648,10 @@ class Reader(_HasExitStack):
         To only read entries within a given spatial region, specify the 'bbox'
         arg as a list or tuple of xmin,ymin,xmax,ymax.
         If include_deleted_recs=True, del flags are treated just the same
-        as the dbf data fields.  Otherwise, if skip_shaperecs_with_del_flag_marked=False
-        Dbf records with their deletion flag marked are either included in the
-        ShapeRecord as None, or if skip_shaperecs_with_del_flag_marked=True
-        are skipped along with their ShapeRecord.
+        as the dbf data fields.  Otherwise, Dbf records with their deletion
+        flag marked are either included in their ShapeRecord as None if
+        skip_shaperecs_with_del_flag_marked=False, or they and their ShapeRecord
+        are both skipped if skip_shaperecs_with_del_flag_marked=True.
         """
 
         if bbox is None:
