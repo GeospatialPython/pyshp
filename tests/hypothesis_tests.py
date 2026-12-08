@@ -579,11 +579,11 @@ def test_shp_reader_writer_roundtrip(codes_and_shapes) -> None:
     code_ex, expected_shapes = codes_and_shapes
     stream = io.BytesIO()
 
-    with shp.ShpWriter(shp=stream, shapeType=code_ex) as w:
+    with shp.ShpWriter(shp=stream, shapeType=code_ex, strict=True) as w:
         for shape in expected_shapes:
             w.shape(shape)
 
-    with shp.ShpReader(shp=stream) as r:
+    with shp.ShpReader(shp=stream, strict=True) as r:
         _assert_reader_matches_expected_shapes(r, code_ex, expected_shapes)
 
 
@@ -598,15 +598,15 @@ def test_shx_reader_writer_roundtrip(codes_and_shapes) -> None:
     #  main file is 50 (16bw), given the 100-byte header. "
     shp_stream = io.BytesIO()
     shx_stream = io.BytesIO()
-    with shp.ShpWriter(shp=shp_stream, shapeType=code_ex) as shp_w:
-        with shp.ShxWriter(shx=shx_stream, shp_writer=shp_w) as shx_w:
+    with shp.ShpWriter(shp=shp_stream, shapeType=code_ex, strict=True) as shp_w:
+        with shp.ShxWriter(shx=shx_stream, shp_writer=shp_w, strict=True) as shx_w:
             for shape in expected_shapes:
                 offset_B, size_B = shp_w.shape(shape)
                 sizes_B.append(size_B)
                 offsets_B.append(offset_B)
                 shx_w._shx_record(offset_B, size_B)
 
-    with shp.ShxReader(shx=shx_stream) as r:
+    with shp.ShxReader(shx=shx_stream, suppress_lazy_deletion_warning=False) as r:
         assert r.numShapes == len(expected_shapes)
         assert r.offsets == offsets_B
         assert r.shape_lengths_B == sizes_B
@@ -1045,7 +1045,10 @@ def test_dbf_reader_writer_roundtrip(codec_fields_and_records) -> None:
 
     w.close()
 
-    with _get_fields_r_context(codec), shp.DbfReader(dbf=stream, encoding=codec) as r:
+    with (
+        _get_fields_r_context(codec),
+        shp.DbfReader(dbf=stream, encoding=codec, strict=True) as r,
+    ):
         _assert_reader_matches_expected_fields(r, written_fields, True)
         _assert_reader_matches_expected_records(r, written_fields, written_records)
 
@@ -1074,7 +1077,10 @@ def test_dbf_reader_writer_roundtrip_inc_deleted_recs(codec_fields_and_records) 
 
     w.close()
 
-    with _get_fields_r_context(codec), shp.DbfReader(dbf=stream, encoding=codec) as r:
+    with (
+        _get_fields_r_context(codec),
+        shp.DbfReader(dbf=stream, encoding=codec, strict=True) as r,
+    ):
         _assert_reader_matches_expected_fields(r, written_fields, True)
 
         expected_undeleted_records = [
@@ -1143,7 +1149,10 @@ def test_shapefile_reader_writer_roundtrip(
 
     w.close()
 
-    with _get_fields_r_context(encoding), shp.Reader(encoding=encoding, **streams) as r:
+    with (
+        _get_fields_r_context(encoding),
+        shp.Reader(encoding=encoding, strict=True, **streams) as r,
+    ):
         _assert_reader_matches_expected_fields(r, written_fields, True)
         _assert_reader_matches_expected_records(r, written_fields, written_records)
         _assert_reader_matches_expected_shapes(r, code_ex, expected_shapes)

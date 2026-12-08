@@ -5157,31 +5157,32 @@ class ShpWriter(_WriterBase):
         self,
         shp: str | PathLike[Any] | WriteSeekableBinStream,
         shapeType: int | None = None,
+        strict: bool = False,
     ):
         super().__init__(file=shp)
         _reserve_bytes_for_shp_or_shx_header(self.file)
         self.shapeType: int | None = shapeType
+        self.strict = strict
         # Geometry record offsets and lengths for writing shx file.
         self.shpNum: int = 0
         self._bbox: BBox | None = None
         self._zbox: ZBox | None = None
         self._mbox: MBox | None = None
+        self._num_bytes_written: int = 100
 
     def _header(self) -> None:
-        file_size_B = self._shp_file_length_B()
-        _shp_or_shx_header(self.file, shp_info=self, file_size_B=file_size_B)
-
-    def _shp_file_length_B(self) -> int:
-        """Calculates the file length of the shp file."""
-        # Remember starting position
-        start_B = self.file.tell()
-
-        # Calculate size of all shapes
+        declared_size_B = self._num_bytes_written
         self.file.seek(0, 2)
-        size_B = self.file.tell()
-        # Return to start
-        self.file.seek(start_B)
-        return size_B
+        actual_size_B = self.file.tell()
+        _shp_or_shx_header(self.file, shp_info=self, file_size_B=declared_size_B)
+
+        _check_file_length(
+            declared_size_B,
+            actual_size_B,
+            self.file,
+            self._ctx,
+            self.strict,
+        )
 
     def _update_file_bbox(self, s: Shape) -> None:
         if s.shapeType == NULL:
@@ -5298,7 +5299,7 @@ class ShpWriter(_WriterBase):
         # https://docs.python.org/3/library/io.html#io.BufferedWriter
         b_io: ReadWriteSeekableBinStream = io.BytesIO()
 
-        # Record number, Content length place holder
+        # Record header, containing: record number & Content length place holder
         b_io.write(pack(">2i", self.shpNum, -1))
 
         # Track number of content bytes written, excluding
@@ -5324,7 +5325,19 @@ class ShpWriter(_WriterBase):
 
         # Flush to file.
         b_io.seek(0)
-        self.file.write(b_io.read())
+        N = self.file.write(b_io.read())
+
+        # The +8 is for the 8 byte record header
+        if N != n + 8:
+            msg = (
+                f"Num bytes written to buffer: {n + 8} "
+                f"different to num bytes written from buffer to file: {N}"
+            )
+            if self.strict:
+                raise ShapefileException(msg)
+            warnings.warn(msg)
+
+        self._num_bytes_written += N
         return offset, n
 
 
@@ -5336,10 +5349,12 @@ class ShxWriter(_WriterBase):
         self,
         shx: str | PathLike[Any] | WriteSeekableBinStream,
         shp_writer: _ShpWriterInfo,
+        strict: bool = True,
     ):
         super().__init__(file=shx)
         _reserve_bytes_for_shp_or_shx_header(self.file)
         self.shp_writer = shp_writer
+        self.strict = strict
 
     def _shx_record(self, offset_B: int, length_B: int) -> None:
         """Writes the shx records."""
@@ -5356,8 +5371,23 @@ class ShxWriter(_WriterBase):
         f.write(pack(">2i", offset_16bw, length_16bw))
 
     def _header(self) -> None:
-        file_size_B = 100 + (self.shp_writer.shpNum * 8)
-        _shp_or_shx_header(self.file, shp_info=self.shp_writer, file_size_B=file_size_B)
+        # 100 B were already reserved for the header, with any recs written
+        # afterwards, so check file size now when it's already at EOF
+        self.file.seek(0, 2)
+        actual_size_B = self.file.tell()
+
+        declared_size_B = 100 + (self.shp_writer.shpNum * 8)
+        _shp_or_shx_header(
+            self.file, shp_info=self.shp_writer, file_size_B=declared_size_B
+        )
+
+        _check_file_length(
+            declared_size_B,
+            actual_size_B,
+            self.file,
+            self._ctx,
+            self.strict,
+        )
 
 
 class Writer(_HasExitStack):
