@@ -3443,12 +3443,11 @@ class DbfReader(_HasExitStack):
             return None
         rec = self.record(i, ignore_deletion_flag=True)
         del_flag = None if rec is None else rec.deletion_flag
-        if del_flag is None or not self._is_deleted(del_flag):
+        if del_flag is None or self._is_deleted(del_flag):
             msg = (
                 f"{n}th 'undeleted' record at index {i} has deletion flag: {del_flag!r}, "
                 f"current predicate: {self._is_deleted}. "
-                f"Cached deletion flag: "
-                f"Has self._undeleted_records_indices been mutated? "
+                "Has self._undeleted_records_indices been mutated? "
             )
             if del_flag != b"*":
                 msg += "Was self._is_deleted changed? "
