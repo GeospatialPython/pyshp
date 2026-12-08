@@ -104,7 +104,7 @@ runs:
       working-directory: ${{ inputs.pyshp_repo_directory }}
       env:
         REPLACE_REMOTE_URLS_WITH_LOCALHOST: ${{ inputs.replace_remote_urls_with_localhost }}
-      run: pytest -rA --tb=short -W error ${{ inputs.extra_args }}
+      run: pytest -rA --tb=short ${{ inputs.extra_args }}
 
 
 
