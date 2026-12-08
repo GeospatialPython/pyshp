@@ -1310,18 +1310,20 @@ def test_reader_corrupt_files(tmp_path):
     Assert that reader is able to handle corrupt files by
     strictly going off the header information.
     """
-    basename = str(tmp_path / "corrupt_too_long")
+    basename = tmp_path / "corrupt_too_long"
 
-    # write a shapefile with junk byte data at end of files
+    # write a shapefile
     with shapefile.Writer(basename) as w:
         w.field("test", "C", 50)
         # add 10 line geoms
         for _ in range(10):
             w.record("value")
             w.line([[(1, 1), (1, 2), (2, 2)]])
-        # add junk byte data to end of dbf and shp files
-        w.dbf_writer.file.write(b"12345")
-        w.shp.write(b"12345")
+
+    # add junk byte data to end of dbf and shp files
+    for path in [basename.with_suffix(".dbf"), basename.with_suffix(".shp")]:
+        with path.open("ab") as f:
+            f.write(b"12345")
 
     # read the corrupt shapefile and assert that it reads correctly
     with pytest.warns(shapefile.PossiblyCorruptFileHeader):
