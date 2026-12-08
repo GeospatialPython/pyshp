@@ -8,7 +8,7 @@ Compatible with Python versions >=3.10
 
 from __future__ import annotations
 
-__version__ = "3.1.13"
+__version__ = "3.1.14.dev"
 
 import array
 import functools
@@ -3019,8 +3019,9 @@ def _ensure_readable_file_obj(
 def _check_file_length(
     declared_file_length_B: int,
     actual_file_size_B: int,
-    file: ReadSeekableBinStream,
-    ctx: _ReadableFileCtx,
+    file: ReadSeekableBinStream | WriteSeekableBinStream,
+    ctx: _ReadableFileCtx | _WriteableFileCtx,
+    strict: bool = False,
 ) -> None:
     if declared_file_length_B == actual_file_size_B:
         return
@@ -3037,6 +3038,8 @@ def _check_file_length(
         f"smaller than actual file size: {actual_file_size_B} "
         "(both in bytes)"
     )
+    if strict:
+        raise ctx.ExceptionClass(msg)
     warnings.warn(msg, category=PossiblyCorruptFileHeader)
 
 
@@ -3115,7 +3118,7 @@ class DbfReader(_HasExitStack):
 
         else:
             _check_file_length(
-                declared_file_length_B, self.file_size_B, self.file, self._ctx
+                declared_file_length_B, self.file_size_B, self.file, self._ctx, strict
             )
 
     def __len__(self) -> int:
@@ -3440,12 +3443,11 @@ class DbfReader(_HasExitStack):
             return None
         rec = self.record(i, ignore_deletion_flag=True)
         del_flag = None if rec is None else rec.deletion_flag
-        if del_flag is None or not self._is_deleted(del_flag):
+        if del_flag is None or self._is_deleted(del_flag):
             msg = (
                 f"{n}th 'undeleted' record at index {i} has deletion flag: {del_flag!r}, "
                 f"current predicate: {self._is_deleted}. "
-                f"Cached deletion flag: "
-                f"Has self._undeleted_records_indices been mutated? "
+                "Has self._undeleted_records_indices been mutated? "
             )
             if del_flag != b"*":
                 msg += "Was self._is_deleted changed? "
@@ -4786,6 +4788,22 @@ class DbfWriter(_WriterBase):
         )
         self.fields.append(field)
 
+    @property
+    def _header_length(self) -> int:
+        num_fields = len(self.fields)
+        header_length = num_fields * 32 + 33
+        if header_length >= 65535:
+            raise dbfFileException(
+                f"Shapefile dbf header length: {header_length} exceeds maximum length of 65535 B. "
+                f"(Num fields: {num_fields=}). "
+            )
+        return header_length
+
+    @property
+    def _record_length(self) -> int:
+        # + 1 for deletion flag.
+        return sum(field.size for field in self.fields) + 1
+
     def _header(self) -> None:
         """Writes the dbf header and field descriptors."""
         f = self.file
@@ -4799,14 +4817,7 @@ class DbfWriter(_WriterBase):
                 "Shapefile dbf file must contain at least one field."
             )
         numRecs = self.recNum
-        numFields = len(self.fields)
-        headerLength = numFields * 32 + 33
-        if headerLength >= 65535:
-            raise dbfFileException(
-                "Shapefile dbf header length exceeds maximum length."
-            )
-        # + 1 for deletion flag.
-        recordLength = sum(field.size for field in self.fields) + 1
+
         header = pack(
             "<BBBBLHH20x",
             version,
@@ -4814,8 +4825,8 @@ class DbfWriter(_WriterBase):
             month,
             day,
             numRecs,
-            headerLength,
-            recordLength,
+            self._header_length,
+            self._record_length,
         )
         f.write(header)
 
@@ -4833,10 +4844,31 @@ class DbfWriter(_WriterBase):
         f.write(b"\r")
 
     def close(self) -> None:
+
+        if self.recNum == 0:
+            # Ensure header is written, even if there are no records,
+            # so the EOF byte is still written in the correct place.
+            self._header()
+
         # EOF byte (0x1a from dbf spec https://en.wikipedia.org/wiki/.dbf#File_format_of_Level_5_DOS_dBASE)
         self.file.seek(0, 2)
         self.file.write(b"\x1a")
+        actual_file_size_B = self.file.tell()
+
+        # Rewrites header, now that self.numRecs is finalised
         super().close()
+
+        declared_file_length_B = (
+            self._header_length + self.recNum * self._record_length + 1
+        )
+
+        _check_file_length(
+            declared_file_length_B,
+            actual_file_size_B,
+            self.file,
+            self._ctx,
+            self.strict,
+        )
 
     def record(
         self,

@@ -112,7 +112,7 @@ jobs:
     - name: "Hypothesis tests"
       uses: ./Pyshp/.github/actions/test
       with:
-        extra_args: '-m hypothesis'
+        extra_args: '-W error -m hypothesis'
         run_doctests: 'no'
         pyshp_repo_directory: ./Pyshp
 
