@@ -1,3 +1,7 @@
+VERSION 3.1.13
+2026-12-08
+	* Fix bug in DbfWriter reserving unnecessary space for headers, making small .dbf files corrupt.
+
 VERSION 3.1.12
 2026-12-07
 	* DbfReader.deletion_flags_gen and find_deletion_flagged_records are replaced by the new

@@ -8,7 +8,7 @@ Compatible with Python versions >=3.10
 
 from __future__ import annotations
 
-__version__ = "3.1.12"
+__version__ = "3.1.13"
 
 import array
 import functools
@@ -4744,10 +4744,6 @@ class DbfWriter(_WriterBase):
         # Keep kwargs even though unused, to preserve PyShp 2.4 API
         **kwargs: Any,
     ):
-
-        super().__init__(file=dbf)
-        _reserve_bytes_for_shp_or_shx_header(self.file)
-
         super().__init__(file=dbf)
 
         self.encoding = encoding
