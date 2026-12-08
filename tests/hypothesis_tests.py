@@ -656,6 +656,7 @@ POSSIBLY_NONINJECTIVE_CODECS = frozenset(
         "iso2022_jp_ext",
         "iso2022_jp_1",
         "iso2022_jp_2",
+        "iso2022_jp_2004",
         "iso2022_kr",
         "shift_jis",
         "shift_jis_2004",
