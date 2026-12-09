@@ -2279,3 +2279,38 @@ def test_read_latin1_shapefile_cpg_file(encoding, context, tmp_latin1_shapefile_
     r.close()
     if encoding == "latin1":
         assert rec == [2, "Ñandú"]
+
+
+def test_strict_DbfWriter_wont_write_corrupt_short_file():
+    stream = io.BytesIO()
+    stream.write(b"9" * 100)
+
+    with pytest.raises(shapefile.dbfFileException):
+        w = shapefile.DbfWriter(dbf=stream, strict=True)
+        w.field("n", "C", size=1)
+        w.record("t")
+        w.close()
+
+
+def test_strict_ShpWriter_wont_write_corrupt_short_file():
+    stream = io.BytesIO()
+    stream.write(b"9" * 300)  # Header is 100 bytes, so need more than dbf.
+
+    with pytest.raises(shapefile.ShapefileException):
+        w = shapefile.ShpWriter(shp=stream, strict=True)
+        w.shape(
+            shapefile.Polygon(lines=[[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 0.0]]])
+        )
+        w.close()
+
+
+def test_strict_ShxWriter_wont_write_corrupt_short_file():
+    stream = io.BytesIO()
+    stream.write(b"9" * 200)  # Header is 100 bytes, so need more than dbf.
+    shp_writer = shapefile.ShpWriter(io.BytesIO())
+    shp_writer.shape(shapefile.PointZ(0, 0, 0, 0, 0))
+
+    with pytest.raises(shapefile.ShapefileException):
+        w = shapefile.ShxWriter(shx=stream, shp_writer=shp_writer, strict=True)
+        w._shx_record(100, (8 + 4 + 4 * 8) // 2)  # PointZ
+        w.close()
