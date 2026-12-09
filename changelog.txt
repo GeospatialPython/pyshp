@@ -1,6 +1,6 @@
-VERSION 3.1.14.dev
-2026-12-08
-	* In strict mode, DbfWriter checks the length of the file it wrote before exiting (or in .close).
+VERSION 3.1.14
+2026-12-09
+	* In strict mode, all Writers check the length of the files they wrote before exiting (or in .close).
 
 VERSION 3.1.13
 2026-12-08
