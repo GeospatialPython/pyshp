@@ -1,3 +1,7 @@
+VERSION 3.1.15.dev
+2026-12-09
+	* Treat warnings as exceptions in all tests except network tests.
+
 VERSION 3.1.14
 2026-12-09
 	* In strict mode, all Writers check the length of the files they wrote before exiting (or in .close).

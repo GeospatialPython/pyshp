@@ -8,7 +8,7 @@ Compatible with Python versions >=3.10
 
 from __future__ import annotations
 
-__version__ = "3.1.14"
+__version__ = "3.1.15.dev"
 
 import array
 import functools
