@@ -11,7 +11,7 @@ The Python Shapefile Library (PyShp) reads and writes ESRI Shapefiles in pure Py
 
 - **Author**: [Joel Lawhead](https://github.com/GeospatialPython)
 - **Maintainers**: [James Parrott](https://github.com/JamesParrott) & [Karim Bahgat](https://github.com/karimbahgat)
-- **Version**: 3.1.14
+- **Version**: 3.1.15.dev
 - **Date**: 9th Dec 2026
 - **License**: [MIT](https://github.com/GeospatialPython/pyshp/blob/master/LICENSE.TXT)
 
@@ -97,13 +97,13 @@ part of your geospatial project.
 # Recent version Changes
 See also the Older version Changes section below
 
+## 3.1.15.dev
+### Testing
+ - Treat warnings as exceptions in all tests except network tests.
+
 ## 3.1.14
 ### Feature
  - In strict mode, all Writers check the length of the files they wrote before exiting (or in .close).
-
-## 3.1.13
-### Bug fix
- - Fix bug in DbfWriter reserving unnecessary space for headers, making small .dbf files corrupt
 
 # The Basics
 
@@ -1516,6 +1516,10 @@ Zac Miller
 ```
 
 # Older version changes
+
+## 3.1.13
+### Bug fix
+ - Fix bug in DbfWriter reserving unnecessary space for headers, making small .dbf files corrupt
 
 ## 3.1.12
 ### Small breaking changes
