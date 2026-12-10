@@ -5,6 +5,7 @@ The Python Shapefile Library (PyShp) reads and writes ESRI Shapefiles in pure Py
 ![pyshp logo](http://4.bp.blogspot.com/_SBi37QEsCvg/TPQuOhlHQxI/AAAAAAAAAE0/QjFlWfMx0tQ/S350/GSP_Logo.png "PyShp")
 
 ![Tests passed](https://github.com/GeospatialPython/pyshp/actions/workflows/run_checks_build_and_test.yml/badge.svg)
+[![Coverage](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/JamesParrott-machine-account/9fdb668e1c5592d100b9af2e54fd166c/raw/covbadge.json)](https://github.com/GeospatialPython/pyshp/actions?query=workflow%3ACoverage)
 [![PyPI version](https://img.shields.io/pypi/v/pyshp.svg)](https://pypi.org/project/pyshp/)
 [![PyPI downloads](https://img.shields.io/pypi/dm/pyshp.svg)](https://pypistats.org/packages/pyshp)
 [![License](https://img.shields.io/pypi/l/pyshp.svg)](https://github.com/GeospatialPython/pyshp/blob/master/LICENSE.TXT)

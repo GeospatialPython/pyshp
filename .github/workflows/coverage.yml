@@ -142,22 +142,22 @@ jobs:
         run: |
           coverage combine .
           coverage report --show-missing
-          coverage html
           coverage json
-          ls -la
           export TOTAL=$(python -c "import json;print(json.load(open('coverage.json'))['totals']['percent_covered_display'])")
           echo "total=$TOTAL" >> $GITHUB_ENV
           echo "### Total coverage: ${TOTAL}%" >> $GITHUB_STEP_SUMMARY
 
-      # - name: "Make badge"
-      #   uses: schneegans/dynamic-badges-action@28b0fa8bdeb46170ac397105ece0c1fe58f68910 # v1.9.0
-      #   with:
-      #     # classic token with scope "gist".
-      #     auth: ${{ secrets.K2S0_DROID_ACCESS_CODE_COVERAGE_BADGE_GIST }}
-      #     gistID: 9fdb668e1c5592d100b9af2e54fd166c
-      #     filename: covbadge.json
-      #     label: Coverage
-      #     message: ${{ env.total }}%
-      #     minColorRange: 50
-      #     maxColorRange: 90
-      #     valColorRange: ${{ env.total }}
+      # The OG: https://nedbatchelder.com/blog/202209/making_a_coverage_badge
+
+      - name: "Make badge"
+        uses: schneegans/dynamic-badges-action@28b0fa8bdeb46170ac397105ece0c1fe58f68910 # v1.9.0
+        with:
+          # classic token with scope "gist".
+          auth: ${{ secrets.K2S0_DROID_ACCESS_CODE_COVERAGE_BADGE_GIST }}
+          gistID: 9fdb668e1c5592d100b9af2e54fd166c
+          filename: covbadge.json
+          label: Coverage
+          message: ${{ env.total }}%
+          minColorRange: 50
+          maxColorRange: 90
+          valColorRange: ${{ env.total }}
