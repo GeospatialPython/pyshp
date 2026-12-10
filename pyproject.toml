@@ -44,7 +44,9 @@ lint = [
     "codespell>=2.4.3",
 ]
 test = [
-    "pytest", "hypothesis", "pytest-timeout"
+    "pytest",
+    "hypothesis",
+    "pytest-timeout", # to fail tests that could enter infinite while loops
 ]
 
 [tool.uv]
@@ -84,6 +86,11 @@ markers = [
     "hypothesis_dbf: hypothesis tests that test dbf functionality",
 ]
 python_files = "test_*.py *_test.py *_tests.py"
+
+[tool.coverage.run]
+source = ["shapefile"]
+parallel = true
+relative_files = true
 
 [tool.ruff]
 # Exclude a variety of commonly ignored directories.

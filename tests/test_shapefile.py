@@ -1350,6 +1350,8 @@ def test_reader_corrupt_files(tmp_path):
             assert (end - stopped) == 5
 
 
+# Timeout is needed in case the code under test enters
+# an infinite while loop for negative shape lengths.
 @pytest.mark.timeout(10)
 @pytest.mark.parametrize("corrupt_shape_length_16bw", [-4, -1])
 def test_reader_corrupt_shape_record_header(corrupt_shape_length_16bw: int):

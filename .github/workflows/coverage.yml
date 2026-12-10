@@ -1,0 +1,162 @@
+# This workflow will run coverage on the tests with Python 3.15 on Ubuntu
+
+name: Coverage
+
+on:
+  push:
+
+jobs:
+  build_wheel_and_sdist:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v6
+    - uses: actions/setup-python@v7
+      with:
+        python-version: "3.15"
+    - name: Build wheel from the project repo
+      uses: ./.github/actions/build_wheel_and_sdist
+
+  property-based_tests:
+    needs: [build_wheel_and_sdist]
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: [
+          "3.15",
+        ]
+        os: [
+          "ubuntu-latest",
+        ]
+
+    runs-on: ${{ matrix.os }}
+    steps:
+    - uses: actions/setup-python@v7
+      with:
+        python-version: ${{ matrix.python-version }}
+
+    - uses: actions/checkout@v6
+      with:
+        path: ./Pyshp
+
+    - name: "Hypothesis tests"
+      uses: ./Pyshp/.github/actions/test
+      with:
+        extra_args: '-W error -m hypothesis'
+        run_doctests: 'no'
+        pyshp_repo_directory: ./Pyshp
+        coverage: true
+
+    - name: Upload Unit Coverage
+      uses: actions/upload-artifact@v4
+      with:
+        name: coverage-hypothesis
+        path: ./Pyshp/.coverage*
+        include-hidden-files: true
+        if-no-files-found: error
+
+  Pytest_and_doctests:
+    needs: [build_wheel_and_sdist]
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: [
+          "3.15",
+        ]
+        os: [
+          "ubuntu-latest",
+        ]
+
+    runs-on: ${{ matrix.os }}
+    steps:
+    - uses: actions/setup-python@v7
+      with:
+        python-version: ${{ matrix.python-version }}
+
+    - uses: actions/checkout@v6
+      with:
+        path: ./Pyshp
+
+    - name: Non-network tests
+      uses: ./Pyshp/.github/actions/test
+      with:
+        pyshp_repo_directory: ./Pyshp
+        coverage: true
+
+    - name: "Network tests (on Localhost ${{ !(matrix.os == 'ubuntu-latest' && matrix.python-version == '3.15') }})"
+      uses: ./Pyshp/.github/actions/test
+      with:
+        extra_args: '-m network'
+        replace_remote_urls_with_localhost: true
+        #${{ !(matrix.os == 'ubuntu-latest' && matrix.python-version == '3.15') }}
+        # Checkout to ./PyShp, as the test job also needs to check out the artefact repo
+        pyshp_repo_directory: ./Pyshp
+        coverage: true
+
+    - name: Upload Unit Coverage
+      uses: actions/upload-artifact@v4
+      with:
+        name: coverage-unit-and-doc-tests
+        path: ./Pyshp/.coverage*
+        include-hidden-files: true
+        if-no-files-found: error
+
+  coverage-report:
+    needs: [property-based_tests, Pytest_and_doctests]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+
+      - uses: actions/checkout@v6
+        with:
+          path: ./Pyshp
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+
+      - name: Download wheel and sdist (built in previous jobs)
+        uses: actions/download-artifact@v8
+        with:
+          name: PyShp_wheel_and_sdist
+          path: dist
+
+      - name: Install PyShp from the wheel (downloaded in prev step)
+        working-directory: dist/
+        run: |
+          python -m pip install --upgrade pip
+          WHEEL_NAME=$(ls pyshp-*py3-none-any.whl)
+          python -m pip install $WHEEL_NAME --group ../Pyshp/pyproject.toml:test
+
+      - name: Download all coverage artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: .
+          pattern: coverage-*
+          merge-multiple: true
+
+      - name: Install coverage tools
+        run: pip install coverage genbadge[coverage]
+
+      - name: Combine coverage data, report, produce outputs and badge
+        run: |
+          coverage combine .
+          coverage report --show-missing
+          coverage json
+          export TOTAL=$(python -c "import json;print(json.load(open('coverage.json'))['totals']['percent_covered_display'])")
+          echo "total=$TOTAL" >> $GITHUB_ENV
+          echo "### Total coverage: ${TOTAL}%" >> $GITHUB_STEP_SUMMARY
+
+      # The OG: https://nedbatchelder.com/blog/202209/making_a_coverage_badge
+
+      - name: "Make badge"
+        uses: schneegans/dynamic-badges-action@28b0fa8bdeb46170ac397105ece0c1fe58f68910 # v1.9.0
+        with:
+          # classic token with scope "gist".
+          auth: ${{ secrets.K2S0_DROID_ACCESS_CODE_COVERAGE_BADGE_GIST }}
+          gistID: 9fdb668e1c5592d100b9af2e54fd166c
+          filename: covbadge.json
+          label: Coverage
+          message: ${{ env.total }}%
+          minColorRange: 50
+          maxColorRange: 90
+          valColorRange: ${{ env.total }}
