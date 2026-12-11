@@ -8,10 +8,13 @@ import itertools
 import os
 import string
 import warnings
+from collections.abc import Iterable, Iterator
+from typing import Any, TypedDict, TypeVar
 
 import pytest
 from hypothesis import HealthCheck, given, settings  # , reproduce_failure
 from hypothesis.strategies import (
+    SearchStrategy,
     booleans,
     builds,
     characters,
@@ -34,7 +37,7 @@ IN_CI = bool(os.getenv("CI") or os.getenv("GITHUB_ACTIONS"))
 
 
 @contextlib.contextmanager
-def ignore_warnings(category=None):
+def ignore_warnings(category: type[Warning] | None = None) -> Iterator[Any]:
     with warnings.catch_warnings():
         if category:
             warnings.simplefilter("ignore", category)
@@ -72,7 +75,7 @@ pointz = builds(
 def coords_2D_list(
     min_size: int = 1,
     max_size: int | None = None,
-):
+) -> SearchStrategy[list[tuple[float, float]]]:
     return lists(
         tuples(xs, ys),
         min_size=min_size,
@@ -181,7 +184,7 @@ def test_MultiPoint_roundtrips(
 def multipointM_from_xyms(
     point_ms: tuple[float, float, float | None], oid_: int
 ) -> shp.MultiPointM:
-    x_vals, y_vals, m_vals = zip(*point_ms)
+    x_vals, y_vals, m_vals = zip(*point_ms)  # type: ignore[call-overload]
     xy_vals = zip(x_vals, y_vals)
     return shp.MultiPointM(points=list(xy_vals), m=list(m_vals), oid=oid_)
 
@@ -216,7 +219,7 @@ def test_MultiPointM_roundtrips(
 def multipointZ_from_xyzms(
     pointz_ms: tuple[float, float, float, float | None], oid_: int
 ) -> shp.MultiPointZ:
-    x_vals, y_vals, z_vals, m_vals = zip(*pointz_ms)
+    x_vals, y_vals, z_vals, m_vals = zip(*pointz_ms)  # type: ignore[call-overload]
     xy_vals = zip(x_vals, y_vals)
     return shp.MultiPointZ(
         points=list(xy_vals), z=list(z_vals), m=list(m_vals), oid=oid_
@@ -454,7 +457,7 @@ def multipatch_from_xyzms_and_types(
     oid: int,
 ) -> shp.MultiPatch:
     xyzm_vals, p_types = zip(*xyzms_and_types)
-    return shp.MultiPatch(lines=xyzm_vals, partTypes=p_types, oid=oid)
+    return shp.MultiPatch(lines=xyzm_vals, partTypes=p_types, oid=oid)  # type: ignore[arg-type]
 
 
 multipatch = builds(
@@ -519,8 +522,12 @@ shape_codes_names_and_strategies = [
     (31, "MultiPatch", multipatch),
 ]
 
+ShapeT = TypeVar("ShapeT", bound=shp.Shape)
 
-def code_and_shape_strategy_from_triple(t):
+
+def code_and_shape_strategy_from_triple(
+    t: tuple[int, str, SearchStrategy[ShapeT]],
+) -> SearchStrategy[tuple[int, list[ShapeT]]]:
     x, _name, shapes = t
     return tuples(
         just(x),
@@ -539,9 +546,15 @@ codes_and_shapes_strategies = [
 codes_and_shapes = one_of(codes_and_shapes_strategies)
 
 
-def _assert_actual_matches_expected_shapes(actual_shapes, expected_shapes, code_ex):
+def _assert_actual_matches_expected_shapes(
+    actual_shapes: Iterable[ShapeT | None],
+    expected_shapes: Iterable[ShapeT],
+    code_ex: int,
+) -> None:
 
     for actual, expected in itertools.zip_longest(actual_shapes, expected_shapes):
+        if actual is None:
+            assert expected is None
         assert isinstance(
             actual, (shp.SHAPE_CLASS_FROM_SHAPETYPE[code_ex], shp.NullShape)
         )
@@ -571,14 +584,20 @@ def _assert_actual_matches_expected_shapes(actual_shapes, expected_shapes, code_
             assert not hasattr(actual, "partTypes")
 
 
-def _assert_reader_matches_expected_shapes(r, code_ex, expected_shapes):
+def _assert_reader_matches_expected_shapes(
+    r: shp.Reader | shp.ShpReader,
+    code_ex: int,
+    expected_shapes: Iterable[ShapeT],
+) -> None:
     assert r.shapeType == code_ex
     _assert_actual_matches_expected_shapes(r.shapes(), expected_shapes, code_ex)
 
 
 @pytest.mark.hypothesis
 @given(codes_and_shapes=codes_and_shapes)
-def test_shp_reader_writer_roundtrip(codes_and_shapes) -> None:
+def test_shp_reader_writer_roundtrip(
+    codes_and_shapes: tuple[int, list[ShapeT]],
+) -> None:
 
     code_ex, expected_shapes = codes_and_shapes
     stream = io.BytesIO()
@@ -593,7 +612,9 @@ def test_shp_reader_writer_roundtrip(codes_and_shapes) -> None:
 
 @pytest.mark.hypothesis
 @given(codes_and_shapes=codes_and_shapes)
-def test_shx_reader_writer_roundtrip(codes_and_shapes) -> None:
+def test_shx_reader_writer_roundtrip(
+    codes_and_shapes: tuple[int, list[ShapeT]],
+) -> None:
     code_ex, expected_shapes = codes_and_shapes
 
     sizes_B = []
@@ -672,7 +693,7 @@ POSSIBLY_NONINJECTIVE_CODECS = frozenset(
 @functools.cache
 def _exclude_chars() -> dict[str, list[str]]:
 
-    exclude_chars = {}  # "iso2022" : ["\x1b"]}
+    exclude_chars: dict[str, list[str]] = {}  # "iso2022" : ["\x1b"]}
     """
     Not sure if bug in hypothesis generation, in core library, or just the way it is:
 
@@ -759,7 +780,7 @@ def _exclude_chars() -> dict[str, list[str]]:
 
 def strings_of_supported_code_points(
     encoding: str, min_size: int = 1, max_size: int = 10
-):
+) -> SearchStrategy[str]:
 
     return text(
         alphabet=characters(
@@ -775,9 +796,18 @@ def strings_of_supported_code_points(
 
 encodings = sampled_from(list(_exclude_chars()))  # if IN_CI else ENCODINGS)
 
+T = TypeVar("T")
+
+
+class FieldsKwargs(TypedDict):
+    name: str
+    field_type: str
+    size: int
+    decimal: int
+
 
 @composite
-def _dbf_fields_strategy(draw, encoding: str) -> dict[str, str | int]:
+def _dbf_fields_strategy(draw: Any, encoding: str) -> FieldsKwargs:
     field_type, bounds_dict = draw(sampled_from(list(DBF_FIELD_TYPES.items())))
 
     name = draw(strings_of_supported_code_points(encoding))
@@ -798,19 +828,22 @@ def _dbf_fields_strategy(draw, encoding: str) -> dict[str, str | int]:
 
 
 @composite
-def encodings_and_dbf_fields(draw):
+def encodings_and_dbf_fields(draw: Any) -> tuple[str, FieldsKwargs]:
     encoding = draw(encodings)
     fields_strategy = _dbf_fields_strategy(encoding)
     field = draw(fields_strategy)
     return encoding, field
 
 
-def _get_fields_w_context(fields, codec, strict=False):
-    for field in fields:
+def _get_fields_w_context(
+    fields: list[FieldsKwargs], codec: str, strict: bool = False
+) -> tuple[contextlib.AbstractContextManager[Any], bool]:
+    for field_dict in fields:
+        name = field_dict["name"]
         if (
-            len(field["name"].encode(codec)) > 10
-            or "\x00" in field["name"]
-            or (" " in field["name"] and not strict)
+            len(name.encode(codec)) > 10
+            or "\x00" in name
+            or (" " in name and not strict)
         ):
             if strict:
                 return pytest.raises(shp.DbfStringDataLoss), True
@@ -818,7 +851,7 @@ def _get_fields_w_context(fields, codec, strict=False):
     return contextlib.nullcontext(), False
 
 
-def _get_fields_r_context(codec):
+def _get_fields_r_context(codec: str) -> contextlib.AbstractContextManager[Any]:
     # In utf-16-le and utf-32-le, many low code points encode
     # to code units ending in null bytes, causing warnings in field
     # names (which use trailing null bytes for padding).
@@ -834,7 +867,7 @@ def _get_fields_r_context(codec):
 @pytest.mark.hypothesis_dbf
 @settings(suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large])
 @given(encoding_and_dbf_field=encodings_and_dbf_fields())
-def test_dbf_Field_roundtrips(encoding_and_dbf_field: dict) -> None:
+def test_dbf_Field_roundtrips(encoding_and_dbf_field: tuple[str, FieldsKwargs]) -> None:
 
     encoding, field_kwargs = encoding_and_dbf_field
 
@@ -873,9 +906,18 @@ def date_to_str(d: datetime.date) -> str:
     return d.strftime("%Y%m%d").zfill(8)
 
 
+RecordSearchStrategy = (
+    SearchStrategy[str]
+    | SearchStrategy[int]
+    | SearchStrategy[float]
+    | SearchStrategy[bool | None]
+    | SearchStrategy[str | datetime.date]
+)
+
+
 def record_value_strat_for_field(
     name: str, field_type: str, size: int, decimal: int, encoding: str
-):
+) -> RecordSearchStrategy:
 
     if field_type == "C":
         return strings_of_supported_code_points(encoding, 0, size)
@@ -903,9 +945,9 @@ def record_value_strat_for_field(
 
 
 def _dbf_encoding_fields_and_record_strategy(
-    draw,
+    draw: Any,
     max_fields: int = 10,  # In DbfWriter.__init__, max_num_fields: int = 2046,
-):
+) -> tuple[str, list[FieldsKwargs], SearchStrategy[tuple[RecordSearchStrategy, ...]]]:
 
     encoding = draw(encodings)
 
@@ -914,30 +956,38 @@ def _dbf_encoding_fields_and_record_strategy(
     )
 
     record_strategy = tuples(
-        booleans(),
-        *(record_value_strat_for_field(encoding=encoding, **field) for field in fields),
+        *(record_value_strat_for_field(encoding=encoding, **field) for field in fields)
     )
 
     return encoding, fields, record_strategy
 
 
+RecVal = int | float | datetime.date | bool | str
+Rec = tuple[RecVal, ...]
+
+
 @composite
 def dbf_encoding_fields_and_records(
-    draw,
-    max_fields=10,  # In DbfWriter.__init__, max_num_fields: int = 2046,
-    max_records=20,
-):
+    draw: Any,
+    max_fields: int = 10,  # In DbfWriter.__init__, max_num_fields: int = 2046,
+    max_records: int = 20,
+) -> tuple[str, list[FieldsKwargs], list[Rec], list[bool]]:
 
     encoding, fields, record_strategy = _dbf_encoding_fields_and_record_strategy(
         draw, max_fields
     )
+    N = draw(integers(min_value=0, max_value=max_records))
+    records = draw(lists(record_strategy, min_size=N, max_size=N))
+    del_flags = draw(lists(booleans(), min_size=N, max_size=N))
 
-    records = draw(lists(record_strategy, min_size=0, max_size=max_records))
-
-    return encoding, fields, records
+    return encoding, fields, records, del_flags
 
 
-def _assert_reader_matches_expected_fields(r, expected_fields, writer_strict):
+def _assert_reader_matches_expected_fields(
+    r: Any,
+    expected_fields: list[FieldsKwargs],
+    writer_strict: bool,
+) -> None:
     assert len(expected_fields) == len(r.data_fields), (
         f"{expected_fields=}, {r.data_fields=}"
     )
@@ -956,10 +1006,18 @@ def _assert_reader_matches_expected_fields(r, expected_fields, writer_strict):
 
 
 def _assert_actual_matches_expected_records(
-    actual_records, expected_records, actual_fields
-):
+    actual_records: Iterable[shp._Record | None],
+    expected_records: Iterable[tuple[bool, Rec]],
+    actual_fields: Iterable[FieldsKwargs],
+) -> None:
     for (del_flag, exp_rec), actual_rec in zip(expected_records, actual_records):
-        assert actual_rec.deletion_flag == b"*" if del_flag else b" "
+        if del_flag:
+            if actual_rec is None:
+                continue
+            assert actual_rec.deletion_flag == b"*"
+        else:
+            assert actual_rec is not None
+            assert actual_rec.deletion_flag == b" "
         for expected, actual, field in itertools.zip_longest(
             exp_rec, actual_rec, actual_fields
         ):
@@ -977,7 +1035,11 @@ def _assert_actual_matches_expected_records(
             )
 
 
-def _assert_reader_matches_expected_records(r, actual_fields, written_records):
+def _assert_reader_matches_expected_records(
+    r: Any,
+    actual_fields: list[FieldsKwargs],
+    written_records: list[tuple[bool, Rec]],
+) -> None:
     actual_records = r.records(include_deleted=True)
     assert len(written_records) == len(actual_records), (
         f"{written_records=}, {actual_records=}"
@@ -988,8 +1050,12 @@ def _assert_reader_matches_expected_records(r, actual_fields, written_records):
 
 
 def _write_fields_and_records_to_strict(
-    w, fields, records, use_del_flags: bool = False
-):
+    w: Any,
+    fields: list[FieldsKwargs],
+    records: list[Rec],
+    del_flags: list[bool],
+    use_del_flags: bool = False,
+) -> tuple[list[FieldsKwargs], list[tuple[bool, Rec]]] | tuple[None, None]:
 
     field_indices, written_records = set(), []
 
@@ -1006,22 +1072,21 @@ def _write_fields_and_records_to_strict(
 
     if use_del_flags:
 
-        def write_rec(del_flag, rec_list):
-            w._record(rec_list, set_deletion_flag=del_flag)
+        def write_rec(del_flag: bool, rec: Rec) -> None:
+            w._record(rec, set_deletion_flag=del_flag)
     else:
 
-        def write_rec(del_flag, rec_list):
-            w.record(*rec_list)
+        def write_rec(del_flag: bool, rec: Rec) -> None:
+            w.record(*rec)
 
-    for record in records:
-        del_flag = record[0]
-        rec_list = [val for i, val in enumerate(record[1:]) if i in field_indices]
+    for del_flag, record in zip(del_flags, records):
+        rec = tuple(val for i, val in enumerate(record) if i in field_indices)
         try:
-            write_rec(del_flag, rec_list)
+            write_rec(del_flag, rec)
         except shp.DbfStringDataLoss:
             pass
         else:
-            written_records.append((del_flag, rec_list))
+            written_records.append((del_flag, rec))
 
     written_fields = [field for i, field in enumerate(fields) if i in field_indices]
 
@@ -1032,8 +1097,10 @@ def _write_fields_and_records_to_strict(
 @pytest.mark.hypothesis_dbf
 @settings(suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large])
 @given(codec_fields_and_records=dbf_encoding_fields_and_records())
-def test_dbf_reader_writer_roundtrip(codec_fields_and_records) -> None:
-    codec, fields, records = codec_fields_and_records
+def test_dbf_reader_writer_roundtrip(
+    codec_fields_and_records: tuple[str, list[FieldsKwargs], list[Rec], list[bool]],
+) -> None:
+    codec, fields, records, del_flags = codec_fields_and_records
     stream = io.BytesIO()
 
     # pytest.raises and pytest.warns can obscure other
@@ -1044,6 +1111,7 @@ def test_dbf_reader_writer_roundtrip(codec_fields_and_records) -> None:
         w,
         fields,
         records,
+        del_flags,
         use_del_flags=True,
     )
 
@@ -1064,8 +1132,10 @@ def test_dbf_reader_writer_roundtrip(codec_fields_and_records) -> None:
 @pytest.mark.hypothesis_dbf
 @settings(suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large])
 @given(codec_fields_and_records=dbf_encoding_fields_and_records())
-def test_dbf_reader_writer_roundtrip_inc_deleted_recs(codec_fields_and_records) -> None:
-    codec, fields, records = codec_fields_and_records
+def test_dbf_reader_writer_roundtrip_inc_deleted_recs(
+    codec_fields_and_records: tuple[str, list[FieldsKwargs], list[Rec], list[bool]],
+) -> None:
+    codec, fields, records, del_flags = codec_fields_and_records
     stream = io.BytesIO()
 
     # pytest.raises and pytest.warns can obscure other
@@ -1076,6 +1146,7 @@ def test_dbf_reader_writer_roundtrip_inc_deleted_recs(codec_fields_and_records) 
         w,
         fields,
         records,
+        del_flags,
         use_del_flags=True,
     )
 
@@ -1110,15 +1181,18 @@ def test_dbf_reader_writer_roundtrip_inc_deleted_recs(codec_fields_and_records) 
 
 
 @composite
-def codes_codecs_fields_shapes_and_records(draw):
+def codes_codecs_fields_shapes_and_records(
+    draw: Any,
+) -> tuple[int, str, list[FieldsKwargs], list[ShapeT], list[Rec], list[bool]]:
     code, shapes = draw(codes_and_shapes)
     encoding, fields, records_strategy = _dbf_encoding_fields_and_record_strategy(
         draw, max_fields=10
     )
     N = len(shapes)
-    records = [draw(records_strategy) for _ in range(N)]
+    records = draw(lists(records_strategy, min_size=N, max_size=N))
+    del_flags = draw(lists(booleans(), min_size=N, max_size=N))
 
-    return code, encoding, fields, shapes, records
+    return code, encoding, fields, shapes, records, del_flags
 
 
 @pytest.mark.hypothesis
@@ -1126,31 +1200,35 @@ def codes_codecs_fields_shapes_and_records(draw):
 @settings(suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large])
 @given(codes_codecs_fields_shapes_and_records=codes_codecs_fields_shapes_and_records())
 def test_shapefile_reader_writer_roundtrip(
-    codes_codecs_fields_shapes_and_records,
+    codes_codecs_fields_shapes_and_records: tuple[
+        int, str, list[FieldsKwargs], list[ShapeT], list[Rec], list[bool]
+    ],
 ) -> None:
 
-    code_ex, encoding, fields, shapes, records = codes_codecs_fields_shapes_and_records
+    code_ex, encoding, fields, shapes, records, del_flags = (
+        codes_codecs_fields_shapes_and_records
+    )
     streams = {
         "shp": io.BytesIO(),
         "shx": io.BytesIO(),
         "dbf": io.BytesIO(),
     }
-    w = shp.Writer(shapeType=code_ex, encoding=encoding, strict=True, **streams)
+    w = shp.Writer(shapeType=code_ex, encoding=encoding, strict=True, **streams)  # type: ignore[arg-type]
 
     expected_shapes = []
 
     written_fields, written_records = _write_fields_and_records_to_strict(
-        w.dbf_writer, fields, records, use_del_flags=True
+        w.dbf_writer, fields, records, del_flags, use_del_flags=True
     )
 
-    if not written_fields:
+    if not written_fields or written_records is None:
         try:
             w.close()
         except shp.dbfFileException:
             pass
         return
 
-    for shape, (del_flag, written_record) in zip(shapes, written_records):
+    for shape, del_flag, written_record in zip(shapes, del_flags, written_records):
         w.shape(shape)
         expected_shapes.append(shape)
 
@@ -1158,7 +1236,7 @@ def test_shapefile_reader_writer_roundtrip(
 
     with (
         _get_fields_r_context(encoding),
-        shp.Reader(encoding=encoding, strict=True, **streams) as r,
+        shp.Reader(encoding=encoding, strict=True, **streams) as r,  # type: ignore[arg-type]
     ):
         _assert_reader_matches_expected_fields(r, written_fields, True)
         _assert_reader_matches_expected_records(r, written_fields, written_records)
@@ -1170,16 +1248,20 @@ def test_shapefile_reader_writer_roundtrip(
 @settings(suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large])
 @given(codes_codecs_fields_shapes_and_records=codes_codecs_fields_shapes_and_records())
 def test_shapefile_writer_reader_iterShapeRecords_with_deleted_records(
-    codes_codecs_fields_shapes_and_records,
+    codes_codecs_fields_shapes_and_records: tuple[
+        int, str, list[FieldsKwargs], list[ShapeT], list[Rec], list[bool]
+    ],
 ) -> None:
 
-    code_ex, encoding, fields, shapes, records = codes_codecs_fields_shapes_and_records
+    code_ex, encoding, fields, shapes, records, del_flags = (
+        codes_codecs_fields_shapes_and_records
+    )
     streams = {
         "shp": io.BytesIO(),
         "shx": io.BytesIO(),
         "dbf": io.BytesIO(),
     }
-    w = shp.Writer(shapeType=code_ex, encoding=encoding, strict=True, **streams)
+    w = shp.Writer(shapeType=code_ex, encoding=encoding, strict=True, **streams)  # type: ignore[arg-type]
 
     expected_shapes = []
     expected_records = []
@@ -1188,10 +1270,11 @@ def test_shapefile_writer_reader_iterShapeRecords_with_deleted_records(
         w.dbf_writer,  # Until we implement Writer._record with set_deletion_flag
         fields,
         records,
+        del_flags,
         use_del_flags=True,
     )
 
-    if not written_fields:
+    if not written_fields or written_records is None:
         try:
             w.close()
         except shp.dbfFileException:
@@ -1208,7 +1291,7 @@ def test_shapefile_writer_reader_iterShapeRecords_with_deleted_records(
 
     with (
         _get_fields_r_context(encoding),
-        shp.Reader(encoding=encoding, strict=True, **streams) as r,
+        shp.Reader(encoding=encoding, strict=True, **streams) as r,  # type: ignore[arg-type]
     ):
         _assert_reader_matches_expected_fields(r, written_fields, True)
         assert r.shapeType == code_ex

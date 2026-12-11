@@ -60,12 +60,12 @@ exclude-dependencies = [
 Repository = "https://github.com/GeospatialPython/pyshp"
 
 [tool.mypy]
-files=["src/shapefile.py", "tests/test_types.py"]
+files=["src/shapefile.py", "tests"]
 mypy_path = "src"
 explicit_package_bases = true
 exclude_gitignore = true
 exclude=[  # Mypy requires regexes, not globs:
-    'tests/.*\.py',
+    'tests/test_shapefile\.py',
 ]
 
 

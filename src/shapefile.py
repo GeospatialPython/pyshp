@@ -3032,7 +3032,7 @@ def _check_file_length(
     file_name = getattr(file, "name", ctx.ext)
     if declared_file_length_B > actual_file_size_B:
         raise ctx.ExceptionClass(
-            f"Declared file size: {declared_file_length_B} in {file_name} header"
+            f"Declared file size: {declared_file_length_B} in {file_name} header "
             f"larger than actual file size: {actual_file_size_B} (bytes)"
         )
 
