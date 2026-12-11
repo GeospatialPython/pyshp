@@ -47,6 +47,7 @@ test = [
     "pytest",
     "hypothesis",
     "pytest-timeout", # to fail tests that could enter infinite while loops
+    "typing-extensions", # for assert_type on Python 3.10
 ]
 
 [tool.uv]
