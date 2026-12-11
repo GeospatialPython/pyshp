@@ -37,7 +37,7 @@ jobs:
         python-version: "3.15"
 
     - name: Run mypy --strict
-      run: uvx mypy --strict ./src/shapefile.py tests/typecheck_context_manager.py
+      run: uvx mypy --strict ./src/shapefile.py tests/test_types.py
 
 
   matrix-extras:
