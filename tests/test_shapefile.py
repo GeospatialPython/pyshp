@@ -1020,6 +1020,7 @@ def test_record_attributes(fields: list[str] | None = None) -> None:
                 fields = [
                     field[0] for field in sf.fields[1:]
                 ]  # fieldnames, sans del flag
+            assert record is not None
             # check correct length
             assert len(record) == len(set(fields))
             # check record values (should be in same order as shapefile fields)
@@ -1062,6 +1063,7 @@ def test_record_subfields_duplicates() -> None:
     # check that only 3 values
     with shapefile.Reader(f"{shapefiles_dir.as_posix()}/blockgroups") as sf:
         rec = sf.record(0, fields=fields)
+        assert rec is not None
         assert len(rec) == len(set(fields))
 
 
@@ -1070,11 +1072,12 @@ def test_record_subfields_empty() -> None:
     Assert that reader does not retrieve any fields when given
     an empty list.
     """
-    fields = []
+    fields: list[str] = []
     test_record_attributes(fields=fields)
     # check that only 0 values
     with shapefile.Reader(f"{shapefiles_dir.as_posix()}/blockgroups") as sf:
         rec = sf.record(0, fields=fields)
+        assert rec is not None
         assert len(rec) == 0
 
 
@@ -1144,9 +1147,11 @@ def test_iterRecords_start_stop() -> None:
         ]
         for i, index in enumerate(indices):
             for record in sf.iterRecords(start=index):
+                assert record is not None
                 assert record == sf.record(record.oid)
 
             for record in sf.iterRecords(stop=index):
+                assert record is not None
                 assert record == sf.record(record.oid)
 
             for j in range(i + 1, len(indices)):
@@ -1155,6 +1160,7 @@ def test_iterRecords_start_stop() -> None:
                 # positive values of stop, and its default
                 for stop_arg in (stop, stop - N):
                     for record in sf.iterRecords(start=index, stop=stop_arg):
+                        assert record is not None
                         assert record == sf.record(record.oid)
 
 
@@ -1194,25 +1200,34 @@ def test_shape_oid_no_shx() -> None:
         with shapefile.Reader(basename) as sf_expected:
             for i in range(len(sf)):
                 shape = sf.shape(i)
+                assert shape is not None
                 assert shape.oid == i
                 shape_expected = sf_expected.shape(i)
+                assert shape_expected is not None
                 assert shape.__geo_interface__ == shape_expected.__geo_interface__, (
                     f"{i=}"
                 )
 
             for i, shape in enumerate(sf.shapes()):
+                assert shape is not None
                 assert shape.oid == i
                 shape_expected = sf_expected.shape(i)
+                assert shape_expected is not None
                 assert shape.__geo_interface__ == shape_expected.__geo_interface__
 
             for i, shape in enumerate(sf.iterShapes()):
+                assert shape is not None
                 assert shape.oid == i
                 shape_expected = sf_expected.shape(i)
+                assert shape_expected is not None
                 assert shape.__geo_interface__ == shape_expected.__geo_interface__
 
             for i, shaperec in enumerate(sf.iterShapeRecords()):
+                assert shaperec is not None
+                assert shaperec.shape is not None
                 assert shaperec.shape.oid == i
                 shape_expected = sf_expected.shape(i)
+                assert shape_expected is not None
                 assert (
                     shaperec.shape.__geo_interface__ == shape_expected.__geo_interface__
                 )
@@ -1337,7 +1352,7 @@ def test_reader_len_no_dbf_shx() -> None:
         assert len(sf) == len(sf.shapes())
 
 
-def test_reader_corrupt_files(tmp_path) -> None:
+def test_reader_corrupt_files(tmp_path: Path) -> None:
     """
     Assert that reader is able to handle corrupt files by
     strictly going off the header information.
@@ -1429,13 +1444,15 @@ def test_bboxfilter_shapes() -> None:
         # manually check bboxes
         manual = shapefile.Shapes()
         for shape in sf.iterShapes():
-            if shapefile.bbox_overlap(shape.bbox, bbox):
+            assert shape is not None
+            if shapefile.bbox_overlap(shape.bbox, bbox):  # type: ignore[arg-type]
                 manual.append(shape)
         # compare
         assert len(shapes) == len(manual)
         # check that they line up
         for shape, man in zip(shapes, manual):
             assert shape is not None
+            assert man is not None
             assert shape.oid == man.oid
             assert shape.__geo_interface__ == man.__geo_interface__
 
@@ -1447,7 +1464,7 @@ def test_bboxfilter_shapes_outside() -> None:
     """
     bbox = [-180, 89, -179, 90]
     with shapefile.Reader(f"{shapefiles_dir.as_posix()}/blockgroups") as sf:
-        shapes = sf.shapes(bbox=bbox)
+        shapes = sf.shapes(bbox=bbox)  # type: ignore[arg-type]
         assert len(shapes) == 0
 
 
@@ -1463,13 +1480,15 @@ def test_bboxfilter_itershapes() -> None:
         # manually check bboxes
         manual = shapefile.Shapes()
         for shape in sf.iterShapes():
-            if shapefile.bbox_overlap(shape.bbox, bbox):
+            assert shape is not None
+            if shapefile.bbox_overlap(shape.bbox, bbox):  # type: ignore[arg-type]
                 manual.append(shape)
         # compare
         assert len(shapes) == len(manual)
         # check that they line up
         for shape, man in zip(shapes, manual):
             assert shape is not None
+            assert man is not None
             assert shape.oid == man.oid
             assert shape.__geo_interface__ == man.__geo_interface__
 
@@ -1479,7 +1498,7 @@ def test_bboxfilter_shaperecord() -> None:
     Assert that applying the bbox filter to shapeRecord() correctly ignores the shape
     if it falls outside, and returns it if inside.
     """
-    inside = [-122.4, 37.8, -122.35, 37.82]
+    inside = (-122.4, 37.8, -122.35, 37.82)
     outside = list(inside)
     outside[0] *= 10
     outside[2] *= 10
@@ -1487,6 +1506,8 @@ def test_bboxfilter_shaperecord() -> None:
         # inside
         shaperec = sf.shapeRecord(0, bbox=inside)
         assert shaperec is not None
+        assert shaperec.shape is not None
+        assert shaperec.record is not None
         assert shaperec.shape.oid == shaperec.record.oid
         # outside
         assert sf.shapeRecord(0, bbox=outside) is None
@@ -1497,13 +1518,15 @@ def test_bboxfilter_shaperecords() -> None:
     Assert that applying the bbox filter to shapeRecords() correctly ignores shapes
     that fall outside, and returns those that fall inside.
     """
-    bbox = [-122.4, 37.8, -122.35, 37.82]
+    bbox = shapefile.BBox(-122.4, 37.8, -122.35, 37.82)
     with shapefile.Reader(f"{shapefiles_dir.as_posix()}/blockgroups") as sf:
         # apply bbox filter
         shaperecs = sf.shapeRecords(bbox=bbox)
         # manually check bboxes
         manual = shapefile.ShapeRecords()
         for shaperec in sf.iterShapeRecords():
+            assert shaperec is not None
+            assert shaperec.shape is not None
             if shapefile.bbox_overlap(shaperec.shape.bbox, bbox):
                 manual.append(shaperec)
         # compare
@@ -1512,13 +1535,16 @@ def test_bboxfilter_shaperecords() -> None:
         for shaperec, man in zip(shaperecs, manual):
             # oids
             assert shaperec.shape is not None
+            assert shaperec.record is not None
             assert shaperec.shape.oid == shaperec.record.oid
             # same shape as manual
             assert shaperec.shape is not None
+            assert man.shape is not None
             assert shaperec.shape.oid == man.shape.oid
             assert shaperec.shape.__geo_interface__ == man.shape.__geo_interface__
             # same record as manual
             assert shaperec.record is not None
+            assert man.record is not None
             assert shaperec.record.oid == man.record.oid
             assert shaperec.record == man.record
 
@@ -1528,13 +1554,15 @@ def test_bboxfilter_itershaperecords() -> None:
     Assert that applying the bbox filter to iterShapeRecords() correctly ignores shapes
     that fall outside, and returns those that fall inside.
     """
-    bbox = [-122.4, 37.8, -122.35, 37.82]
+    bbox = shapefile.BBox(-122.4, 37.8, -122.35, 37.82)
     with shapefile.Reader(f"{shapefiles_dir.as_posix()}/blockgroups") as sf:
         # apply bbox filter
         shaperecs = list(sf.iterShapeRecords(bbox=bbox))
         # manually check bboxes
         manual = shapefile.ShapeRecords()
         for shaperec in sf.iterShapeRecords():
+            assert shaperec is not None
+            assert shaperec.shape is not None
             if shapefile.bbox_overlap(shaperec.shape.bbox, bbox):
                 manual.append(shaperec)
         # compare
@@ -1543,13 +1571,16 @@ def test_bboxfilter_itershaperecords() -> None:
         for shaperec, man in zip(shaperecs, manual):
             # oids
             assert shaperec.shape is not None
+            assert shaperec.record is not None
             assert shaperec.shape.oid == shaperec.record.oid
             # same shape as manual
             assert shaperec.shape is not None
+            assert man.shape is not None
             assert shaperec.shape.oid == man.shape.oid
             assert shaperec.shape.__geo_interface__ == man.shape.__geo_interface__
             # same record as manual
             assert shaperec.record is not None
+            assert man.record is not None
             assert shaperec.record.oid == man.record.oid
             assert shaperec.record == man.record
 
@@ -1563,7 +1594,7 @@ def test_shaperecords_shaperecord() -> None:
     """
     with shapefile.Reader(f"{shapefiles_dir.as_posix()}/blockgroups") as sf:
         shaperecs = sf.shapeRecords()
-        shaperec = sf.shap.record(0)
+        shaperec = sf.shapeRecord(0)
         assert shaperec is not None
         should_match = shaperecs[0]
 
@@ -1571,6 +1602,8 @@ def test_shaperecords_shaperecord() -> None:
         assert shaperec.record == should_match.record
 
         # assert shape is equal
+        assert shaperec.shape is not None
+        assert should_match.shape is not None
         shaperec_json = shaperec.shape.__geo_interface__
         should_match_json = should_match.shape.__geo_interface__
         assert shaperec_json == should_match_json
@@ -1582,9 +1615,10 @@ def test_shaperecord_shape() -> None:
     attribute that contains shape data.
     """
     with shapefile.Reader(f"{shapefiles_dir.as_posix()}/blockgroups") as sf:
-        shaperec = sf.shap.record(3)
+        shaperec = sf.shapeRecord(3)
         assert shaperec is not None
         shape = shaperec.shape
+        assert shape is not None
         point = shape.points[0]
         assert len(point) == 2
 
@@ -1595,7 +1629,7 @@ def test_shaperecord_record() -> None:
     attribute that contains record data.
     """
     with shapefile.Reader(f"{shapefiles_dir.as_posix()}/blockgroups") as sf:
-        shaperec = sf.shap.record(3)
+        shaperec = sf.shapeRecord(3)
         assert shaperec is not None
         record = shaperec.record
         assert record is not None
@@ -1625,7 +1659,7 @@ def test_reader_zip_polyylinez_no_m_itershaperecords() -> None:
             pass
 
 
-def test_write_field_name_below_limit(tmp_path: Path):
+def test_write_field_name_below_limit(tmp_path: Path) -> None:
     filename = str(tmp_path / "test.shp")
     with shapefile.Writer(filename, strict=True) as writer:
         writer.field("a" * 5, "C")  # many under length limit
@@ -1637,7 +1671,7 @@ def test_write_field_name_below_limit(tmp_path: Path):
         assert len(fields[1][0]) == 9
 
 
-def test_write_field_names_above_limit_non_strict(tmp_path: Path):
+def test_write_field_names_above_limit_non_strict(tmp_path: Path) -> None:
     filename = str(tmp_path / "test.shp")
     with shapefile.Writer(filename, strict=False) as w:
         w.field("a" * 10, "C")  # at length limit
@@ -1652,7 +1686,7 @@ def test_write_field_names_above_limit_non_strict(tmp_path: Path):
         assert len(fields[2][0]) == 10
 
 
-def test_write_field_names_above_limit_strict(tmp_path: Path):
+def test_write_field_names_above_limit_strict(tmp_path: Path) -> None:
     filename = str(tmp_path / "test.shp")
     with shapefile.Writer(filename, strict=True) as writer:
         writer.field("a" * 10, "C")  # at length limit

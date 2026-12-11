@@ -750,11 +750,10 @@ class Field(NamedTuple):
         return f'Field(name="{self.name}", field_type=FieldType.{self.field_type}, size={self.size}, decimal={self.decimal})'
 
 
-RecordValueNotDate = bool | int | float | str | None 
+RecordValueNotDate = bool | int | float | str | None
 
 # A Possible value in a Shapefile dbf record, i.e. L, N, M, F, C, or D types
 RecordValue = RecordValueNotDate | date | tuple[int, int, int]
-
 
 
 @runtime_checkable
@@ -4548,7 +4547,11 @@ class Reader(_HasExitStack):
             info.append(f"    {self.numRecords} records ({len(self.fields)} fields)")
         return "\n".join(info)
 
-    def shape(self, i: int = 0, bbox: BBox | None = None) -> Shape | None:
+    def shape(
+        self,
+        i: int = 0,
+        bbox: list[float] | tuple[float, float, float, float] | BBox | None = None,
+    ) -> Shape | None:
         """Returns a shape object for a shape in the geometry
         record file.
         If the 'bbox' arg is given (list or tuple of xmin,ymin,xmax,ymax),
@@ -4568,7 +4571,9 @@ class Reader(_HasExitStack):
             offset, shape_len_B = None, None
         return self.shp_reader.shape(i, offset, shape_len_B, bbox)
 
-    def shapes(self, bbox: BBox | None = None) -> Shapes:
+    def shapes(
+        self, bbox: list[float] | tuple[float, float, float, float] | BBox | None = None
+    ) -> Shapes:
         """Returns all shapes in a shapefile.
         If available, uses the offsets and shape lengths from the .shx file.
         To only read shapes within a given spatial region, specify the 'bbox'
@@ -4579,7 +4584,7 @@ class Reader(_HasExitStack):
 
     def iterShapes(
         self,
-        bbox: BBox | None = None,
+        bbox: list[float] | tuple[float, float, float, float] | BBox | None = None,
         outside_bbox_as_None: bool = False,
     ) -> Iterator[Shape | None]:
         """Returns a generator of shapes in a shapefile. Useful
@@ -4602,7 +4607,7 @@ class Reader(_HasExitStack):
         self,
         i: int = 0,
         fields: list[str] | None = None,
-        bbox: BBox | None = None,
+        bbox: list[float] | tuple[float, float, float, float] | BBox | None = None,
     ) -> ShapeRecord | None:
         """Returns a combination geometry and attribute record for the
         supplied record index.
@@ -4625,7 +4630,7 @@ class Reader(_HasExitStack):
     def shapeRecords(
         self,
         fields: list[str] | None = None,
-        bbox: BBox | None = None,
+        bbox: list[float] | tuple[float, float, float, float] | BBox | None = None,
     ) -> ShapeRecords:
         """Returns a list of combination geometry/attribute records for
         all records in a shapefile.
@@ -4646,7 +4651,7 @@ class Reader(_HasExitStack):
     def iterShapeRecords(
         self,
         fields: list[str] | None = None,
-        bbox: BBox | None = None,
+        bbox: list[float] | tuple[float, float, float, float] | BBox | None = None,
         include_deleted_recs: bool = False,
         skip_shaperecs_with_del_flag_marked: bool = False,
     ) -> Iterator[ShapeRecord]:
@@ -5411,9 +5416,9 @@ class Writer(_HasExitStack):
         encoding: str = "utf-8",
         encodingErrors: str = "strict",
         strict: bool = False,
-        shp: WriteSeekableBinStream | None = None,
-        shx: WriteSeekableBinStream | None = None,
-        dbf: WriteSeekableBinStream | None = None,
+        shp: str | PathLike[Any] | WriteSeekableBinStream | None = None,
+        shx: str | PathLike[Any] | WriteSeekableBinStream | None = None,
+        dbf: str | PathLike[Any] | WriteSeekableBinStream | None = None,
         # Keep kwargs even though unused, to preserve PyShp 2.4 API
         **kwargs: Any,
     ) -> None:
@@ -5430,9 +5435,9 @@ class Writer(_HasExitStack):
         # User settable - see ### Geometry and Record Balancing in README.md
         self.autoBalance = autoBalance
 
-        self._shp: Path | WriteSeekableBinStream | None = shp
-        self._shx: Path | WriteSeekableBinStream | None = shx
-        self._dbf: Path | WriteSeekableBinStream | None = dbf
+        self._shp: str | PathLike[Any] | WriteSeekableBinStream | None = shp
+        self._shx: str | PathLike[Any] | WriteSeekableBinStream | None = shx
+        self._dbf: str | PathLike[Any] | WriteSeekableBinStream | None = dbf
         self._shp_writer: ShpWriter | None = None
         self._shx_writer: ShxWriter | None = None
         self._dbf_writer: DbfWriter | None = None
