@@ -439,7 +439,7 @@ geo_interface_tests = [
 ]
 
 
-def test_empty_shape_geo_interface():
+def test_empty_shape_geo_interface() -> None:
     """
     Assert that calling __geo_interface__
     on a Shape with no points or parts
@@ -451,7 +451,7 @@ def test_empty_shape_geo_interface():
 
 
 @pytest.mark.parametrize("typ,points,parts,expected", geo_interface_tests)
-def test_expected_shape_geo_interface(typ, points, parts, expected):
+def test_expected_shape_geo_interface(typ, points, parts, expected) -> None:
     """
     Assert that calling __geo_interface__
     on arbitrary input Shape works as expected.
@@ -461,7 +461,7 @@ def test_expected_shape_geo_interface(typ, points, parts, expected):
     assert geoj == expected
 
 
-def test_reader_geo_interface():
+def test_reader_geo_interface() -> None:
     with shapefile.Reader(f"{shapefiles_dir.as_posix()}/blockgroups") as r:
         geoj = r.__geo_interface__
         assert geoj["type"] == "FeatureCollection"
@@ -469,21 +469,21 @@ def test_reader_geo_interface():
         assert json.dumps(geoj)
 
 
-def test_shapes_geo_interface():
+def test_shapes_geo_interface() -> None:
     with shapefile.Reader(f"{shapefiles_dir.as_posix()}/blockgroups") as r:
         geoj = r.shapes().__geo_interface__
         assert geoj["type"] == "GeometryCollection"
         assert json.dumps(geoj)
 
 
-def test_shaperecords_geo_interface():
+def test_shaperecords_geo_interface() -> None:
     with shapefile.Reader(f"{shapefiles_dir.as_posix()}/blockgroups") as r:
         geoj = r.shapeRecords().__geo_interface__
         assert geoj["type"] == "FeatureCollection"
         assert json.dumps(geoj)
 
 
-def test_shaperecord_geo_interface():
+def test_shaperecord_geo_interface() -> None:
     with shapefile.Reader(f"{shapefiles_dir.as_posix()}/blockgroups") as r:
         for shaperec in r:
             assert json.dumps(shaperec.__geo_interface__)
@@ -494,7 +494,7 @@ def test_shaperecord_geo_interface():
     reason="Flakey test, fails due to Github rate limit",
 )
 @pytest.mark.network
-def test_reader_nvkelso_files_from_localhost_url():
+def test_reader_nvkelso_files_from_localhost_url() -> None:
     """
     Assert that Reader can open shapefiles from a url.
     """
@@ -530,7 +530,7 @@ def test_reader_nvkelso_files_from_localhost_url():
 
 
 @pytest.mark.network
-def test_reader_urls():
+def test_reader_urls() -> None:
     """
     Assert that Reader can open shapefiles from a few different urls.
     """
@@ -581,7 +581,7 @@ def test_reader_urls():
         )
 
 
-def test_reader_zip():
+def test_reader_zip() -> None:
     """
     Assert that Reader can open shapefiles inside a zipfile.
     """
@@ -623,7 +623,7 @@ def test_reader_zip():
             pass
 
 
-def test_reader_close_path():
+def test_reader_close_path() -> None:
     """
     Assert that manually calling Reader.close()
     closes the shp, shx, and dbf files
@@ -643,7 +643,7 @@ def test_reader_close_path():
     sf.close()
 
 
-def test_reader_close_filelike():
+def test_reader_close_filelike() -> None:
     """
     Assert that manually calling Reader.close()
     leaves the shp, shx, and dbf files open
@@ -666,7 +666,7 @@ def test_reader_close_filelike():
     sf.close()
 
 
-def test_reader_context_path():
+def test_reader_context_path() -> None:
     """
     Assert that using the context manager
     closes the shp, shx, and dbf files
@@ -686,7 +686,7 @@ def test_reader_context_path():
         pass
 
 
-def test_reader_context_filelike():
+def test_reader_context_filelike() -> None:
     """
     Assert that using the context manager
     leaves the shp, shx, and dbf files open
@@ -709,7 +709,7 @@ def test_reader_context_filelike():
         pass
 
 
-def test_reader_shapefile_type():
+def test_reader_shapefile_type() -> None:
     """
     Assert that the type of the shapefile
     is returned correctly.
@@ -720,7 +720,7 @@ def test_reader_shapefile_type():
         assert sf.shapeTypeName == "POLYGON"
 
 
-def test_reader_shapefile_length():
+def test_reader_shapefile_length() -> None:
     """
     Assert that the length the reader gives us
     matches up with the number of records
@@ -730,7 +730,7 @@ def test_reader_shapefile_length():
         assert len(sf) == len(sf.shapes())
 
 
-def test_shape_metadata():
+def test_shape_metadata() -> None:
     with shapefile.Reader(f"{shapefiles_dir.as_posix()}/blockgroups") as sf:
         shape = sf.shape(0)
         assert shape.shapeType == 5  # Polygon
@@ -738,7 +738,7 @@ def test_shape_metadata():
         assert sf.shapeTypeName == "POLYGON"
 
 
-def test_reader_fields():
+def test_reader_fields() -> None:
     """
     Assert that the reader's fields attribute
     gives the shapefile's fields as a list.
@@ -756,7 +756,7 @@ def test_reader_fields():
         assert isinstance(field[3], int)  # decimal length
 
 
-def test_reader_shapefile_extension_ignored():
+def test_reader_shapefile_extension_ignored() -> None:
     """
     Assert that the filename's extension is
     ignored when reading a shapefile.
@@ -771,7 +771,7 @@ def test_reader_shapefile_extension_ignored():
     assert not os.path.exists(filename)
 
 
-def test_reader_pathlike():
+def test_reader_pathlike() -> None:
     """
     Assert that path-like objects can be read.
     """
@@ -779,7 +779,7 @@ def test_reader_pathlike():
         assert len(sf) == 663
 
 
-def test_reader_dbf_only():
+def test_reader_dbf_only() -> None:
     """
     Assert that specifying just the
     dbf argument to the shapefile reader
@@ -791,7 +791,7 @@ def test_reader_dbf_only():
         assert record[1:3] == ["060750601001", 4715]
 
 
-def test_reader_dbf_only_from_Path():
+def test_reader_dbf_only_from_Path() -> None:
     """
     Assert that specifying just the
     dbf argument to the shapefile reader as a Path
@@ -803,7 +803,7 @@ def test_reader_dbf_only_from_Path():
         assert record[1:3] == ["060750601001", 4715]
 
 
-def test_reader_shp_shx_only():
+def test_reader_shp_shx_only() -> None:
     """
     Assert that specifying just the
     shp and shx argument to the shapefile reader
@@ -818,7 +818,7 @@ def test_reader_shp_shx_only():
         assert len(shape.points) == 173
 
 
-def test_reader_shp_shx_only_from_Paths():
+def test_reader_shp_shx_only_from_Paths() -> None:
     """
     Assert that specifying just the
     shp and shx arguments to the shapefile reader as Paths
@@ -832,7 +832,7 @@ def test_reader_shp_shx_only_from_Paths():
         assert len(shape.points) == 173
 
 
-def test_reader_shp_dbf_only():
+def test_reader_shp_dbf_only() -> None:
     """
     Assert that specifying just the
     shp and dbf arguments to the shapefile reader
@@ -849,7 +849,7 @@ def test_reader_shp_dbf_only():
         assert record[1:3] == ["060750601001", 4715]
 
 
-def test_reader_shp_dbf_only_from_Paths():
+def test_reader_shp_dbf_only_from_Paths() -> None:
     """
     Assert that specifying just the
     shp and dbf arguments to the shapefile reader as Paths
@@ -865,7 +865,7 @@ def test_reader_shp_dbf_only_from_Paths():
         assert record[1:3] == ["060750601001", 4715]
 
 
-def test_reader_shp_only():
+def test_reader_shp_only() -> None:
     """
     Assert that specifying just the
     shp argument to the shapefile reader
@@ -877,7 +877,7 @@ def test_reader_shp_only():
         assert len(shape.points) == 173
 
 
-def test_reader_shp_only_from_Path():
+def test_reader_shp_only_from_Path() -> None:
     """
     Assert that specifying just the
     shp argument to the shapefile reader as a Path
@@ -889,7 +889,7 @@ def test_reader_shp_only_from_Path():
         assert len(shape.points) == 173
 
 
-def test_reader_filelike_dbf_only():
+def test_reader_filelike_dbf_only() -> None:
     """
     Assert that specifying just the
     dbf argument to the shapefile reader
@@ -903,7 +903,7 @@ def test_reader_filelike_dbf_only():
         assert record[1:3] == ["060750601001", 4715]
 
 
-def test_reader_filelike_shp_shx_only():
+def test_reader_filelike_shp_shx_only() -> None:
     """
     Assert that specifying just the
     shp and shx argument to the shapefile reader
@@ -918,7 +918,7 @@ def test_reader_filelike_shp_shx_only():
         assert len(shape.points) == 173
 
 
-def test_reader_filelike_shp_dbf_only():
+def test_reader_filelike_shp_dbf_only() -> None:
     """
     Assert that specifying just the
     shp and shx argument to the shapefile reader
@@ -935,7 +935,7 @@ def test_reader_filelike_shp_dbf_only():
         assert record[1:3] == ["060750601001", 4715]
 
 
-def test_reader_filelike_shp_only():
+def test_reader_filelike_shp_only() -> None:
     """
     Assert that specifying just the
     shp argument to the shapefile reader
@@ -949,7 +949,7 @@ def test_reader_filelike_shp_only():
         assert len(shape.points) == 173
 
 
-def test_reader_shapefile_delayed_load():
+def test_reader_shapefile_delayed_load() -> None:
     """
     Assert that both:
       i) reading a shape from an uninitialised Reader() raises ShapefileException and,
@@ -964,7 +964,7 @@ def test_reader_shapefile_delayed_load():
         assert len(sf) == 663
 
 
-def test_records_match_shapes():
+def test_records_match_shapes() -> None:
     """
     Assert that the number of records matches
     the number of shapes in the shapefile.
@@ -975,7 +975,7 @@ def test_records_match_shapes():
         assert len(records) == len(shapes)
 
 
-def test_record_attributes(fields=None):
+def test_record_attributes(fields=None) -> None:
     """
     Assert that record retrieves all relevant values and can
     be accessed as attributes and dictionary items.
@@ -1010,7 +1010,7 @@ def test_record_attributes(fields=None):
                     i += 1
 
 
-def test_record_subfields():
+def test_record_subfields() -> None:
     """
     Assert that reader correctly retrieves only a subset
     of fields when specified.
@@ -1019,7 +1019,7 @@ def test_record_subfields():
     test_record_attributes(fields=fields)
 
 
-def test_record_subfields_unordered():
+def test_record_subfields_unordered() -> None:
     """
     Assert that reader correctly retrieves only a subset
     of fields when specified, given in random order but
@@ -1029,7 +1029,7 @@ def test_record_subfields_unordered():
     test_record_attributes(fields=fields)
 
 
-def test_record_subfields_duplicates():
+def test_record_subfields_duplicates() -> None:
     """
     Assert that reader correctly retrieves only a subset
     of fields when specified, handling duplicate input fields.
@@ -1042,7 +1042,7 @@ def test_record_subfields_duplicates():
         assert len(rec) == len(set(fields))
 
 
-def test_record_subfields_empty():
+def test_record_subfields_empty() -> None:
     """
     Assert that reader does not retrieve any fields when given
     an empty list.
@@ -1055,7 +1055,7 @@ def test_record_subfields_empty():
         assert len(rec) == 0
 
 
-def test_record_as_dict():
+def test_record_as_dict() -> None:
     """
     Assert that a record object can be converted
     into a dictionary and data remains correct.
@@ -1069,7 +1069,7 @@ def test_record_as_dict():
             assert record[key] == value
 
 
-def test_record_oid():
+def test_record_oid() -> None:
     """
     Assert that the record's oid attribute returns
     its index in the shapefile.
@@ -1090,7 +1090,7 @@ def test_record_oid():
 
 
 @pytest.mark.slow
-def test_iterRecords_start_stop():
+def test_iterRecords_start_stop() -> None:
     """
     Assert that Reader.iterRecords(start, stop)
     returns the correct records, as if searched for
@@ -1130,7 +1130,7 @@ def test_iterRecords_start_stop():
                         assert record == sf.record(record.oid)
 
 
-def test_shape_oid():
+def test_shape_oid() -> None:
     """
     Assert that the shape's oid attribute returns
     its index in the shapefile.
@@ -1150,7 +1150,7 @@ def test_shape_oid():
             assert shaperec.shape.oid == i
 
 
-def test_shape_oid_no_shx():
+def test_shape_oid_no_shx() -> None:
     """
     Assert that the shape's oid attribute returns
     its index in the shapefile, when shx file is missing.
@@ -1186,7 +1186,7 @@ def test_shape_oid_no_shx():
                 )
 
 
-def test_reader_offsets():
+def test_reader_offsets() -> None:
     """
     Assert that reader will not read the shx offsets unless necessary,
     i.e. requesting a shape index.
@@ -1200,7 +1200,7 @@ def test_reader_offsets():
         assert len(sf.shx_reader.offsets) == len(sf.shapes())
 
 
-def test_reader_offsets_no_shx():
+def test_reader_offsets_no_shx() -> None:
     """
     Assert that reading a shapefile without a shx file will not build
     the offsets unless necessary, i.e. reading all the shapes.
@@ -1222,7 +1222,7 @@ def test_reader_offsets_no_shx():
         assert len(sf.shp_reader.headers_cache) == len(shapes)
 
 
-def test_reader_numshapes():
+def test_reader_numshapes() -> None:
     """
     Assert that reader reads the numShapes attribute from the
     shx file header during loading.
@@ -1235,7 +1235,7 @@ def test_reader_numshapes():
         assert sf.numShapes == len(sf.shapes())
 
 
-def test_reader_numshapes_no_shx():
+def test_reader_numshapes_no_shx() -> None:
     """
     Assert that reading a shapefile without a shx file will have
     an unknown value for the numShapes attribute (None), and that
@@ -1252,7 +1252,7 @@ def test_reader_numshapes_no_shx():
         assert sf.numShapes == len(shapes)
 
 
-def test_reader_len():
+def test_reader_len() -> None:
     """
     Assert that calling len() on reader is equal to length of
     all shapes and records.
@@ -1262,7 +1262,7 @@ def test_reader_len():
         assert len(sf) == len(sf.records()) == len(sf.shapes())
 
 
-def test_reader_len_not_loaded():
+def test_reader_len_not_loaded() -> None:
     """
     Assert that calling len() on reader that hasn't loaded a shapefile
     yet is equal to 0.
@@ -1271,7 +1271,7 @@ def test_reader_len_not_loaded():
         assert len(sf) == 0
 
 
-def test_reader_len_dbf_only():
+def test_reader_len_dbf_only() -> None:
     """
     Assert that calling len() on reader when reading a dbf file only,
     is equal to length of all records.
@@ -1282,7 +1282,7 @@ def test_reader_len_dbf_only():
         assert len(sf) == len(sf.records())
 
 
-def test_reader_len_no_dbf():
+def test_reader_len_no_dbf() -> None:
     """
     Assert that calling len() on reader when dbf file is missing,
     is equal to length of all shapes.
@@ -1294,7 +1294,7 @@ def test_reader_len_no_dbf():
         assert len(sf) == len(sf.shapes())
 
 
-def test_reader_len_no_dbf_shx():
+def test_reader_len_no_dbf_shx() -> None:
     """
     Assert that calling len() on reader when dbf and shx file is missing,
     is equal to length of all shapes.
@@ -1305,7 +1305,7 @@ def test_reader_len_no_dbf_shx():
         assert len(sf) == len(sf.shapes())
 
 
-def test_reader_corrupt_files(tmp_path):
+def test_reader_corrupt_files(tmp_path) -> None:
     """
     Assert that reader is able to handle corrupt files by
     strictly going off the header information.
@@ -1354,7 +1354,7 @@ def test_reader_corrupt_files(tmp_path):
 # an infinite while loop for negative shape lengths.
 @pytest.mark.timeout(10)
 @pytest.mark.parametrize("corrupt_shape_length_16bw", [-4, -1])
-def test_reader_corrupt_shape_record_header(corrupt_shape_length_16bw: int):
+def test_reader_corrupt_shape_record_header(corrupt_shape_length_16bw: int) -> None:
     """
     Assert that reader raises on invalid shape record metadata.
     """
@@ -1371,7 +1371,7 @@ def test_reader_corrupt_shape_record_header(corrupt_shape_length_16bw: int):
             reader.shape(i=-1)
 
 
-def test_bboxfilter_shape():
+def test_bboxfilter_shape() -> None:
     """
     Assert that applying the bbox filter to shape() correctly ignores the shape
     if it falls outside, and returns it if inside.
@@ -1385,7 +1385,7 @@ def test_bboxfilter_shape():
         assert sf.shape(0, bbox=outside) is None
 
 
-def test_bboxfilter_shapes():
+def test_bboxfilter_shapes() -> None:
     """
     Assert that applying the bbox filter to shapes() correctly ignores shapes
     that fall outside, and returns those that fall inside.
@@ -1407,7 +1407,7 @@ def test_bboxfilter_shapes():
             assert shape.__geo_interface__ == man.__geo_interface__
 
 
-def test_bboxfilter_shapes_outside():
+def test_bboxfilter_shapes_outside() -> None:
     """
     Assert that applying the bbox filter to shapes() correctly returns
     no shapes when the bbox is outside the entire shapefile.
@@ -1418,7 +1418,7 @@ def test_bboxfilter_shapes_outside():
         assert len(shapes) == 0
 
 
-def test_bboxfilter_itershapes():
+def test_bboxfilter_itershapes() -> None:
     """
     Assert that applying the bbox filter to iterShapes() correctly ignores shapes
     that fall outside, and returns those that fall inside.
@@ -1440,7 +1440,7 @@ def test_bboxfilter_itershapes():
             assert shape.__geo_interface__ == man.__geo_interface__
 
 
-def test_bboxfilter_shaperecord():
+def test_bboxfilter_shaperecord() -> None:
     """
     Assert that applying the bbox filter to shapeRecord() correctly ignores the shape
     if it falls outside, and returns it if inside.
@@ -1458,7 +1458,7 @@ def test_bboxfilter_shaperecord():
         assert sf.shapeRecord(0, bbox=outside) is None
 
 
-def test_bboxfilter_shaperecords():
+def test_bboxfilter_shaperecords() -> None:
     """
     Assert that applying the bbox filter to shapeRecords() correctly ignores shapes
     that fall outside, and returns those that fall inside.
@@ -1486,7 +1486,7 @@ def test_bboxfilter_shaperecords():
             assert shaperec.record == man.record
 
 
-def test_bboxfilter_itershaperecords():
+def test_bboxfilter_itershaperecords() -> None:
     """
     Assert that applying the bbox filter to iterShapeRecords() correctly ignores shapes
     that fall outside, and returns those that fall inside.
@@ -1514,7 +1514,7 @@ def test_bboxfilter_itershaperecords():
             assert shaperec.record == man.record
 
 
-def test_shaperecords_shaperecord():
+def test_shaperecords_shaperecord() -> None:
     """
     Assert that shapeRecords returns a list of
     ShapeRecord objects.
@@ -1535,7 +1535,7 @@ def test_shaperecords_shaperecord():
         assert shaperec_json == should_match_json
 
 
-def test_shaperecord_shape():
+def test_shaperecord_shape() -> None:
     """
     Assert that a ShapeRecord object has a shape
     attribute that contains shape data.
@@ -1547,7 +1547,7 @@ def test_shaperecord_shape():
         assert len(point) == 2
 
 
-def test_shaperecord_record():
+def test_shaperecord_record() -> None:
     """
     Assert that a ShapeRecord object has a record
     attribute that contains record data.
@@ -1559,7 +1559,7 @@ def test_shaperecord_record():
         assert record[1:3] == ["060750601001", 4715]
 
 
-def test_reader_zip_polyylinez_no_m_itershaperecords():
+def test_reader_zip_polyylinez_no_m_itershaperecords() -> None:
     """
     Make sure the M field is initialised to None (so the
     fix from the bug in 3.0.2 isn't regressed)!
@@ -1617,7 +1617,7 @@ def test_write_field_names_above_limit_strict(tmpdir):
                 writer.field("a" * length, "C")
 
 
-def test_write_shp_only(tmpdir):
+def test_write_shp_only(tmpdir) -> None:
     """
     Assert that specifying just the
     shp argument to the shapefile writer
@@ -1648,7 +1648,7 @@ def test_write_shp_only(tmpdir):
     assert not os.path.exists(filename + ".dbf")
 
 
-def test_write_shp_shx_only(tmpdir):
+def test_write_shp_shx_only(tmpdir) -> None:
     """
     Assert that specifying just the shp and
     shx argument to the shapefile writer
@@ -1680,7 +1680,7 @@ def test_write_shp_shx_only(tmpdir):
     assert not os.path.exists(filename + ".dbf")
 
 
-def test_write_shp_dbf_only(tmpdir):
+def test_write_shp_dbf_only(tmpdir) -> None:
     """
     Assert that specifying just the
     shp and dbf argument to the shapefile writer
@@ -1714,7 +1714,7 @@ def test_write_shp_dbf_only(tmpdir):
     assert not os.path.exists(filename + ".shx")
 
 
-def test_write_dbf_only(tmpdir):
+def test_write_dbf_only(tmpdir) -> None:
     """
     Assert that specifying just the
     dbf argument to the shapefile writer
@@ -1745,7 +1745,7 @@ def test_write_dbf_only(tmpdir):
     assert not os.path.exists(filename + ".shx")
 
 
-def test_write_default_shp_shx_dbf(tmpdir):
+def test_write_default_shp_shx_dbf(tmpdir) -> None:
     """
     Assert that creating the shapefile writer without
     specifying the shp, shx, or dbf arguments
@@ -1763,7 +1763,7 @@ def test_write_default_shp_shx_dbf(tmpdir):
     assert os.path.exists(filename + ".dbf")
 
 
-def test_write_pathlike(tmpdir):
+def test_write_pathlike(tmpdir) -> None:
     """
     Assert that path-like objects can be written.
     Similar to test_write_default_shp_shx_dbf.
@@ -1779,7 +1779,7 @@ def test_write_pathlike(tmpdir):
     assert (filename + ".dbf").ensure()
 
 
-def test_write_filelike(tmpdir):
+def test_write_filelike(tmpdir) -> None:
     """
     Assert that file-like objects are written correctly.
     """
@@ -1797,7 +1797,7 @@ def test_write_filelike(tmpdir):
         assert reader.shape(0).shapeType == shapefile.NULL
 
 
-def test_write_close_path(tmpdir):
+def test_write_close_path(tmpdir) -> None:
     """
     Assert that the Writer close() method
     closes the shp, shx, and dbf files
@@ -1819,7 +1819,7 @@ def test_write_close_path(tmpdir):
         assert reader.shape(0).shapeType == shapefile.NULL
 
 
-def test_write_close_filelike(tmpdir):
+def test_write_close_filelike(tmpdir) -> None:
     """
     Assert that the Writer close() method
     leaves the shp, shx, and dbf files open
@@ -1844,7 +1844,7 @@ def test_write_close_filelike(tmpdir):
         assert reader.shape(0).shapeType == shapefile.NULL
 
 
-def test_write_context_path(tmpdir):
+def test_write_context_path(tmpdir) -> None:
     """
     Assert that the Writer context manager
     closes the shp, shx, and dbf files
@@ -1865,7 +1865,7 @@ def test_write_context_path(tmpdir):
         assert reader.shape(0).shapeType == shapefile.NULL
 
 
-def test_write_context_filelike(tmpdir):
+def test_write_context_filelike(tmpdir) -> None:
     """
     Assert that the Writer context manager
     leaves the shp, shx, and dbf files open
@@ -1889,7 +1889,7 @@ def test_write_context_filelike(tmpdir):
         assert reader.shape(0).shapeType == shapefile.NULL
 
 
-def test_write_shapefile_extension_ignored(tmpdir):
+def test_write_shapefile_extension_ignored(tmpdir) -> None:
     """
     Assert that the filename's extension is
     ignored when creating a shapefile.
@@ -1910,7 +1910,7 @@ def test_write_shapefile_extension_ignored(tmpdir):
     assert not os.path.exists(basepath + ext)
 
 
-def test_write_record(tmpdir):
+def test_write_record(tmpdir) -> None:
     """
     Test that .record() correctly writes a record using either a list of *args
     or a dict of **kwargs.
@@ -1937,7 +1937,7 @@ def test_write_record(tmpdir):
             assert record == values
 
 
-def test_write_partial_record(tmpdir):
+def test_write_partial_record(tmpdir) -> None:
     """
     Test that .record() correctly writes a partial record (given only some of the values)
     using either a list of *args or a dict of **kwargs. Should fill in the gaps.
@@ -1968,7 +1968,7 @@ def test_write_partial_record(tmpdir):
         assert len(reader.records()) == 4
 
 
-def test_write_geojson(tmpdir):
+def test_write_geojson(tmpdir) -> None:
     """
     Assert that the output of geo interface can be written to json.
     """
@@ -2001,7 +2001,7 @@ shape_types = [
 
 
 @pytest.mark.parametrize("shape_type", shape_types)
-def test_write_empty_shapefile(tmpdir, shape_type):
+def test_write_empty_shapefile(tmpdir, shape_type) -> None:
     """
     Assert that can write an empty shapefile, for all different shape types.
     """
@@ -2022,7 +2022,7 @@ def test_write_empty_shapefile(tmpdir, shape_type):
         assert len(r.shapes()) == 0
 
 
-def test_write_multipatch(tmpdir):
+def test_write_multipatch(tmpdir) -> None:
     """Duplicates one of the doctests that gets filtered out"""
     w = shapefile.Writer(tmpdir / "multipatch")
     w.field("name", "C")
@@ -2253,7 +2253,7 @@ ENCODINGS_AND_CONTEXTS = [
 
 
 @pytest.mark.parametrize("encoding, context", ENCODINGS_AND_CONTEXTS)
-def test_read_latin1_shapefile(encoding, context, tmp_latin1_shapefile_shp):
+def test_read_latin1_shapefile(encoding, context, tmp_latin1_shapefile_shp) -> None:
     """Extend the smoke test in README.md doctests"""
 
     assert tmp_latin1_shapefile_shp.is_file()
@@ -2267,7 +2267,9 @@ def test_read_latin1_shapefile(encoding, context, tmp_latin1_shapefile_shp):
 
 
 @pytest.mark.parametrize("encoding, context", ENCODINGS_AND_CONTEXTS)
-def test_read_latin1_shapefile_cpg_file(encoding, context, tmp_latin1_shapefile_shp):
+def test_read_latin1_shapefile_cpg_file(
+    encoding, context, tmp_latin1_shapefile_shp
+) -> None:
     """Extend the smoke test in README.md doctests"""
 
     assert tmp_latin1_shapefile_shp.is_file()
@@ -2283,7 +2285,7 @@ def test_read_latin1_shapefile_cpg_file(encoding, context, tmp_latin1_shapefile_
         assert rec == [2, "Ñandú"]
 
 
-def test_strict_DbfWriter_wont_write_corrupt_short_file():
+def test_strict_DbfWriter_wont_write_corrupt_short_file() -> None:
     stream = io.BytesIO()
     stream.write(b"9" * 100)
 
@@ -2294,7 +2296,7 @@ def test_strict_DbfWriter_wont_write_corrupt_short_file():
         w.close()
 
 
-def test_strict_ShpWriter_wont_write_corrupt_short_file():
+def test_strict_ShpWriter_wont_write_corrupt_short_file() -> None:
     stream = io.BytesIO()
     stream.write(b"9" * 300)  # Header is 100 bytes, so need more than dbf.
 
@@ -2306,7 +2308,7 @@ def test_strict_ShpWriter_wont_write_corrupt_short_file():
         w.close()
 
 
-def test_strict_ShxWriter_wont_write_corrupt_short_file():
+def test_strict_ShxWriter_wont_write_corrupt_short_file() -> None:
     stream = io.BytesIO()
     stream.write(b"9" * 200)  # Header is 100 bytes, so need more than dbf.
     shp_writer = shapefile.ShpWriter(io.BytesIO())

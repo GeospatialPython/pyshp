@@ -64,9 +64,9 @@ files=["src/shapefile.py", "tests"]
 mypy_path = "src"
 explicit_package_bases = true
 exclude_gitignore = true
-exclude=[  # Mypy requires regexes, not globs:
-    'tests/test_shapefile\.py',
-]
+# exclude=[  # Mypy requires regexes, not globs:
+#     'tests/test_shapefile\.py',
+# ]
 
 
 [tool.hatch.build.targets.sdist]
