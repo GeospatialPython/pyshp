@@ -1508,6 +1508,7 @@ RosBer97
 Ross Rogers
 Ryan Brideau
 Thomas Beierlein
+Thomas Chaigneau
 Tim Gates
 Tobias Megies
 Tommi Penttinen
