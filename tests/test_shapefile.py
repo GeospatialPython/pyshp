@@ -1846,15 +1846,15 @@ def test_write_pathlike(tmp_path: Path) -> None:
     Assert that path-like objects can be written.
     Similar to test_write_default_shp_shx_dbf.
     """
-    filename = str(tmp_path / "test")
+    filename = tmp_path / "test"
     assert not isinstance(filename, str)
     with shapefile.Writer(filename) as writer:
         writer.field("field1", "C")
         writer.record("value")
         writer.null()
-    assert (filename + ".shp").is_file()
-    assert (filename + ".shx").is_file()
-    assert (filename + ".dbf").is_file()
+    assert filename.with_suffix(".shp").is_file()
+    assert filename.with_suffix(".shx").is_file()
+    assert filename.with_suffix(".dbf").is_file()
 
 
 def test_write_filelike(tmp_path: Path) -> None:

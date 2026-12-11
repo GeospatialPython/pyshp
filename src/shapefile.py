@@ -4972,7 +4972,7 @@ class DbfWriter(_WriterBase):
                     )  # caps the size if exceeds the field size
             elif fieldType == "D":
                 # date: 8 bytes - date stored as a string in the format YYYYMMDD.
-                if isinstance(value, list) and len(value) == 3:
+                if isinstance(value, (list, tuple)) and len(value) == 3:
                     value = date(*value)
                 if isinstance(value, date):
                     # In Pythons using certain glibc versions.
