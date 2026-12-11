@@ -3032,7 +3032,7 @@ def _check_file_length(
     file_name = getattr(file, "name", ctx.ext)
     if declared_file_length_B > actual_file_size_B:
         raise ctx.ExceptionClass(
-            f"Declared file size: {declared_file_length_B} in {file_name} header"
+            f"Declared file size: {declared_file_length_B} in {file_name} header "
             f"larger than actual file size: {actual_file_size_B} (bytes)"
         )
 
@@ -4250,11 +4250,9 @@ class Reader(_HasExitStack):
     def data_fields(self) -> list[Field]:
         return self.dbf_reader.data_fields
 
-    @functools.wraps(DbfReader.records)
     def record(self, i: int = 0, fields: list[str] | None = None) -> _Record | None:
         return self.dbf_reader.record(i, fields)
 
-    @functools.wraps(DbfReader.records)
     def records(
         self,
         fields: list[str] | None = None,
@@ -4271,7 +4269,6 @@ class Reader(_HasExitStack):
             include_deleted=include_deleted,
         )
 
-    @functools.wraps(DbfReader.iterRecords)
     def iterRecords(
         self,
         fields: list[str] | None = None,
@@ -4287,6 +4284,10 @@ class Reader(_HasExitStack):
             deleted_as_None=deleted_as_None,
             include_deleted=include_deleted,
         )
+
+    record.__doc__ = DbfReader.record.__doc__
+    records.__doc__ = DbfReader.records.__doc__
+    iterRecords.__doc__ = DbfReader.iterRecords.__doc__
 
     def _try_get_open_constituent_file(
         self,
@@ -5634,19 +5635,19 @@ class Writer(_HasExitStack):
     def shpNum(self) -> int:
         return self.shp_writer.shpNum
 
-    @functools.wraps(ShpWriter.bbox)
     def bbox(self) -> BBox | None:
         return self.shp_writer.bbox
 
-    @functools.wraps(ShpWriter.zbox)
     def zbox(self) -> ZBox | None:
         return self.shp_writer.zbox
 
-    @functools.wraps(ShpWriter.mbox)
     def mbox(self) -> MBox | None:
         return self.shp_writer.mbox
 
-    @functools.wraps(DbfWriter.field)
+    bbox.__doc__ = ShpWriter.bbox.__doc__
+    zbox.__doc__ = ShpWriter.zbox.__doc__
+    mbox.__doc__ = ShpWriter.mbox.__doc__
+
     def field(
         # Types of args should match *Field
         self,
@@ -5656,6 +5657,8 @@ class Writer(_HasExitStack):
         decimal: int = 0,
     ) -> None:
         self.dbf_writer.field(name, field_type, size, decimal)
+
+    field.__doc__ = DbfWriter.field.__doc__
 
     def null(self) -> None:
         """Creates a null shape."""

@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterable
 from os import PathLike
 from pathlib import Path
 from tempfile import TemporaryFile as TempF
-from typing import cast
+from typing import Any, cast
 
 import shapefile
 
@@ -31,8 +31,8 @@ gis_osm_natural_file = PYSHP_TEST_REPO / "gis_osm_natural_a_free_1.zip"
 def benchmark(
     name: str,
     run_count: int,
-    func: Callable,
-    col_widths: tuple,
+    func: Callable[[], None],
+    col_widths: tuple[int, int],
     compare_to: float | None = None,
 ) -> float:
     placeholder = "Running..."
@@ -45,28 +45,28 @@ def benchmark(
     return time_taken
 
 
-fields: dict[str | PathLike, list[shapefile.Field]] = {}
-shapeRecords: dict[str | PathLike, list[shapefile.shapeRecord]] = (
+fields: dict[str | PathLike[Any], list[shapefile.Field]] = {}
+shapeRecords: dict[str | PathLike[Any], list[shapefile.ShapeRecord]] = (
     collections.defaultdict(list)
 )
 
 
-def open_shapefile_with_PyShp(target: str | PathLike):
+def open_shapefile_with_PyShp(target: str | PathLike[Any]) -> None:
     with shapefile.Reader(target) as r:
         fields[target] = r.data_fields
         for shapeRecord in r.iterShapeRecords():
             shapeRecords[target].append(shapeRecord)
 
 
-def write_shapefile_with_PyShp(target: str | PathLike):
+def write_shapefile_with_PyShp(target: str | PathLike[Any]) -> None:
     with TempF("wb") as shp, TempF("wb") as dbf, TempF("wb") as shx:
-        with shapefile.Writer(shp=shp, dbf=dbf, shx=shx, strict=False) as w:  # type: ignore [arg-type]
-            for field_info_tuple in fields[target]:
-                w.field(*field_info_tuple)
-            for shapeRecord in shapeRecords[target]:
-                w.shape(cast(shapefile.Shape, shapeRecord.shape))
-                record = cast(Iterable, shapeRecord.record)
-                w.record(*record)
+        w = shapefile.Writer(shp=shp, dbf=dbf, shx=shx, strict=False)
+        for field in fields[target]:
+            w.field(*field)
+        for shapeRecord in shapeRecords[target]:
+            w.shape(cast(shapefile.Shape, shapeRecord.shape))
+            record = cast(Iterable[shapefile.RecordValue], shapeRecord.record)
+            w.record(*record)
 
 
 SHAPEFILES = {
@@ -124,7 +124,7 @@ def run(
         )
 
 
-def main():
+def main() -> None:
     print("Reader tests:")
     run(1, reader_benchmarks.values())  # type: ignore [arg-type]
     print("\n\nWriter tests:")
