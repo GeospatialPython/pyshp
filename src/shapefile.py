@@ -2905,6 +2905,9 @@ def ensure_within_bounds(i: int, num_records: int) -> int:
     return i
 
 
+_HasExitStackT = TypeVar("_HasExitStackT", bound="_HasExitStack")
+
+
 # Use ExitStack to Support not closing opened file objects passed in e.g.(handled by some
 # external context manager, or the caller manually calling .close).
 #
@@ -2921,7 +2924,7 @@ class _HasExitStack:
     def __init__(self) -> None:
         self.exit_stack = ExitStack()
 
-    def __enter__(self) -> _HasExitStack:
+    def __enter__(self: _HasExitStackT) -> _HasExitStackT:
         return self
 
     def __exit__(

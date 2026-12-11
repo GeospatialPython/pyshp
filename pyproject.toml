@@ -47,6 +47,7 @@ test = [
     "pytest",
     "hypothesis",
     "pytest-timeout", # to fail tests that could enter infinite while loops
+    "typing-extensions", # for assert_type on Python 3.10
 ]
 
 [tool.uv]
@@ -59,7 +60,7 @@ exclude-dependencies = [
 Repository = "https://github.com/GeospatialPython/pyshp"
 
 [tool.mypy]
-files=["src/shapefile.py"]
+files=["src/shapefile.py", "tests/test_types.py"]
 mypy_path = "src"
 explicit_package_bases = true
 exclude_gitignore = true
