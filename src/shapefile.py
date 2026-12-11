@@ -51,7 +51,7 @@ from typing import (
     overload,
     runtime_checkable,
 )
-from urllib.error import HTTPError
+from urllib.error import HTTPError as HTTPError
 from urllib.parse import SplitResult, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 
@@ -244,6 +244,8 @@ class WriteSeekableBinStream(Protocol):
     def write(self, b: bytes) -> int: ...
     def seek(self, offset: int, whence: int = 0) -> int: ...
     def tell(self) -> int: ...
+    @property
+    def closed(self) -> bool: ...
 
 
 @runtime_checkable
@@ -251,6 +253,8 @@ class ReadSeekableBinStream(Protocol):
     def seek(self, offset: int, whence: int = 0) -> int: ...
     def tell(self) -> int: ...
     def read(self, size: int = -1) -> bytes: ...
+    @property
+    def closed(self) -> bool: ...
 
 
 class ReadWriteSeekableBinStream(Protocol):
@@ -746,10 +750,11 @@ class Field(NamedTuple):
         return f'Field(name="{self.name}", field_type=FieldType.{self.field_type}, size={self.size}, decimal={self.decimal})'
 
 
-RecordValueNotDate = bool | int | float | str
+RecordValueNotDate = bool | int | float | str | None 
 
 # A Possible value in a Shapefile dbf record, i.e. L, N, M, F, C, or D types
-RecordValue = RecordValueNotDate | date
+RecordValue = RecordValueNotDate | date | tuple[int, int, int]
+
 
 
 @runtime_checkable

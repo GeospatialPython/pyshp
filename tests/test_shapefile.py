@@ -10,6 +10,7 @@ import os.path
 import shutil
 import struct
 from pathlib import Path
+from typing import Any
 
 # third party deps
 import pytest
@@ -451,12 +452,17 @@ def test_empty_shape_geo_interface() -> None:
 
 
 @pytest.mark.parametrize("typ,points,parts,expected", geo_interface_tests)
-def test_expected_shape_geo_interface(typ, points, parts, expected) -> None:
+def test_expected_shape_geo_interface(
+    typ: int,
+    points: list[tuple[float, float]],
+    parts: list[int],
+    expected: shapefile.GeoJSONHomogeneousGeometryObject,
+) -> None:
     """
     Assert that calling __geo_interface__
     on arbitrary input Shape works as expected.
     """
-    shape = shapefile.Shape(typ, points, parts)
+    shape = shapefile.Shape(typ, points, parts)  # type: ignore[arg-type]
     geoj = shape.__geo_interface__
     assert geoj == expected
 
@@ -504,7 +510,7 @@ def test_reader_nvkelso_files_from_localhost_url() -> None:
     # A suitable repo of test files, and a localhost server setup is
     # defined in ./.github/actions/test/actions.yml
 
-    def Reader(url):
+    def Reader(url: str) -> shapefile.Reader:
         new_url = _replace_remote_url_with_localhost(url)
         print(f"repr(new_url): {repr(new_url)}")
         return shapefile.Reader(new_url)
@@ -541,7 +547,7 @@ def test_reader_urls() -> None:
     # defined in ./.github/actions/test/actions.yml
     if REPLACE_REMOTE_URLS_WITH_LOCALHOST:
 
-        def Reader(url):
+        def Reader(url: str) -> shapefile.Reader:
             new_url = _replace_remote_url_with_localhost(url)
             print(f"repr(new_url): {repr(new_url)}")
             return shapefile.Reader(new_url)
@@ -574,9 +580,9 @@ def test_reader_urls() -> None:
     else:
         raise shapefile.HTTPError(
             "\n".join(urls),
-            "Could not download .zipped shapefiles from any of the test urls",
             404,
-            {},
+            "Could not download .zipped shapefiles from any of the test urls",
+            {},  # type: ignore[arg-type]
             None,
         )
 
@@ -733,6 +739,8 @@ def test_reader_shapefile_length() -> None:
 def test_shape_metadata() -> None:
     with shapefile.Reader(f"{shapefiles_dir.as_posix()}/blockgroups") as sf:
         shape = sf.shape(0)
+        assert shape is not None
+        assert shape is not None
         assert shape.shapeType == 5  # Polygon
         assert shape.shapeType == shapefile.POLYGON
         assert sf.shapeTypeName == "POLYGON"
@@ -788,6 +796,7 @@ def test_reader_dbf_only() -> None:
     with shapefile.Reader(dbf=f"{shapefiles_dir.as_posix()}/blockgroups.dbf") as sf:
         assert len(sf) == 663
         record = sf.record(3)
+        assert record is not None
         assert record[1:3] == ["060750601001", 4715]
 
 
@@ -800,6 +809,7 @@ def test_reader_dbf_only_from_Path() -> None:
     with shapefile.Reader(dbf=shapefiles_dir / "blockgroups.dbf") as sf:
         assert len(sf) == 663
         record = sf.record(3)
+        assert record is not None
         assert record[1:3] == ["060750601001", 4715]
 
 
@@ -815,6 +825,7 @@ def test_reader_shp_shx_only() -> None:
     ) as sf:
         assert len(sf) == 663
         shape = sf.shape(3)
+        assert shape is not None
         assert len(shape.points) == 173
 
 
@@ -829,6 +840,7 @@ def test_reader_shp_shx_only_from_Paths() -> None:
     ) as sf:
         assert len(sf) == 663
         shape = sf.shape(3)
+        assert shape is not None
         assert len(shape.points) == 173
 
 
@@ -844,8 +856,10 @@ def test_reader_shp_dbf_only() -> None:
     ) as sf:
         assert len(sf) == 663
         shape = sf.shape(3)
+        assert shape is not None
         assert len(shape.points) == 173
         record = sf.record(3)
+        assert record is not None
         assert record[1:3] == ["060750601001", 4715]
 
 
@@ -860,8 +874,10 @@ def test_reader_shp_dbf_only_from_Paths() -> None:
     ) as sf:
         assert len(sf) == 663
         shape = sf.shape(3)
+        assert shape is not None
         assert len(shape.points) == 173
         record = sf.record(3)
+        assert record is not None
         assert record[1:3] == ["060750601001", 4715]
 
 
@@ -874,6 +890,7 @@ def test_reader_shp_only() -> None:
     with shapefile.Reader(shp=f"{shapefiles_dir.as_posix()}/blockgroups.shp") as sf:
         assert len(sf) == 663
         shape = sf.shape(3)
+        assert shape is not None
         assert len(shape.points) == 173
 
 
@@ -886,6 +903,7 @@ def test_reader_shp_only_from_Path() -> None:
     with shapefile.Reader(shp=shapefiles_dir / "blockgroups.shp") as sf:
         assert len(sf) == 663
         shape = sf.shape(3)
+        assert shape is not None
         assert len(shape.points) == 173
 
 
@@ -900,6 +918,7 @@ def test_reader_filelike_dbf_only() -> None:
     ) as sf:
         assert len(sf) == 663
         record = sf.record(3)
+        assert record is not None
         assert record[1:3] == ["060750601001", 4715]
 
 
@@ -915,6 +934,7 @@ def test_reader_filelike_shp_shx_only() -> None:
     ) as sf:
         assert len(sf) == 663
         shape = sf.shape(3)
+        assert shape is not None
         assert len(shape.points) == 173
 
 
@@ -930,8 +950,10 @@ def test_reader_filelike_shp_dbf_only() -> None:
     ) as sf:
         assert len(sf) == 663
         shape = sf.shape(3)
+        assert shape is not None
         assert len(shape.points) == 173
         record = sf.record(3)
+        assert record is not None
         assert record[1:3] == ["060750601001", 4715]
 
 
@@ -946,6 +968,7 @@ def test_reader_filelike_shp_only() -> None:
     ) as sf:
         assert len(sf) == 663
         shape = sf.shape(3)
+        assert shape is not None
         assert len(shape.points) == 173
 
 
@@ -975,7 +998,7 @@ def test_records_match_shapes() -> None:
         assert len(records) == len(shapes)
 
 
-def test_record_attributes(fields=None) -> None:
+def test_record_attributes(fields: list[str] | None = None) -> None:
     """
     Assert that record retrieves all relevant values and can
     be accessed as attributes and dictionary items.
@@ -1062,6 +1085,7 @@ def test_record_as_dict() -> None:
     """
     with shapefile.Reader(f"{shapefiles_dir.as_posix()}/blockgroups") as sf:
         record = sf.record(0)
+        assert record is not None
         as_dict = record.as_dict()
 
         assert len(record) == len(as_dict)
@@ -1077,15 +1101,19 @@ def test_record_oid() -> None:
     with shapefile.Reader(f"{shapefiles_dir.as_posix()}/blockgroups") as sf:
         for i in range(len(sf)):
             record = sf.record(i)
+            assert record is not None
             assert record.oid == i
 
         for i, record in enumerate(sf.records()):
+            assert record is not None
             assert record.oid == i
 
         for i, record in enumerate(sf.iterRecords()):
+            assert record is not None
             assert record.oid == i
 
         for i, shaperec in enumerate(sf.iterShapeRecords()):
+            assert shaperec.record is not None
             assert shaperec.record.oid == i
 
 
@@ -1138,15 +1166,19 @@ def test_shape_oid() -> None:
     with shapefile.Reader(f"{shapefiles_dir.as_posix()}/blockgroups") as sf:
         for i in range(len(sf)):
             shape = sf.shape(i)
+            assert shape is not None
             assert shape.oid == i
 
         for i, shape in enumerate(sf.shapes()):
+            assert shape is not None
             assert shape.oid == i
 
         for i, shape in enumerate(sf.iterShapes()):
+            assert shape is not None
             assert shape.oid == i
 
         for i, shaperec in enumerate(sf.iterShapeRecords()):
+            assert shaperec.shape is not None
             assert shaperec.shape.oid == i
 
 
@@ -1403,6 +1435,7 @@ def test_bboxfilter_shapes() -> None:
         assert len(shapes) == len(manual)
         # check that they line up
         for shape, man in zip(shapes, manual):
+            assert shape is not None
             assert shape.oid == man.oid
             assert shape.__geo_interface__ == man.__geo_interface__
 
@@ -1436,6 +1469,7 @@ def test_bboxfilter_itershapes() -> None:
         assert len(shapes) == len(manual)
         # check that they line up
         for shape, man in zip(shapes, manual):
+            assert shape is not None
             assert shape.oid == man.oid
             assert shape.__geo_interface__ == man.__geo_interface__
 
@@ -1477,11 +1511,14 @@ def test_bboxfilter_shaperecords() -> None:
         # check that they line up
         for shaperec, man in zip(shaperecs, manual):
             # oids
+            assert shaperec.shape is not None
             assert shaperec.shape.oid == shaperec.record.oid
             # same shape as manual
+            assert shaperec.shape is not None
             assert shaperec.shape.oid == man.shape.oid
             assert shaperec.shape.__geo_interface__ == man.shape.__geo_interface__
             # same record as manual
+            assert shaperec.record is not None
             assert shaperec.record.oid == man.record.oid
             assert shaperec.record == man.record
 
@@ -1505,11 +1542,14 @@ def test_bboxfilter_itershaperecords() -> None:
         # check that they line up
         for shaperec, man in zip(shaperecs, manual):
             # oids
+            assert shaperec.shape is not None
             assert shaperec.shape.oid == shaperec.record.oid
             # same shape as manual
+            assert shaperec.shape is not None
             assert shaperec.shape.oid == man.shape.oid
             assert shaperec.shape.__geo_interface__ == man.shape.__geo_interface__
             # same record as manual
+            assert shaperec.record is not None
             assert shaperec.record.oid == man.record.oid
             assert shaperec.record == man.record
 
@@ -1523,7 +1563,8 @@ def test_shaperecords_shaperecord() -> None:
     """
     with shapefile.Reader(f"{shapefiles_dir.as_posix()}/blockgroups") as sf:
         shaperecs = sf.shapeRecords()
-        shaperec = sf.shapeRecord(0)
+        shaperec = sf.shap.record(0)
+        assert shaperec is not None
         should_match = shaperecs[0]
 
         # assert record is equal
@@ -1541,7 +1582,8 @@ def test_shaperecord_shape() -> None:
     attribute that contains shape data.
     """
     with shapefile.Reader(f"{shapefiles_dir.as_posix()}/blockgroups") as sf:
-        shaperec = sf.shapeRecord(3)
+        shaperec = sf.shap.record(3)
+        assert shaperec is not None
         shape = shaperec.shape
         point = shape.points[0]
         assert len(point) == 2
@@ -1553,8 +1595,10 @@ def test_shaperecord_record() -> None:
     attribute that contains record data.
     """
     with shapefile.Reader(f"{shapefiles_dir.as_posix()}/blockgroups") as sf:
-        shaperec = sf.shapeRecord(3)
+        shaperec = sf.shap.record(3)
+        assert shaperec is not None
         record = shaperec.record
+        assert record is not None
 
         assert record[1:3] == ["060750601001", 4715]
 
@@ -1581,8 +1625,8 @@ def test_reader_zip_polyylinez_no_m_itershaperecords() -> None:
             pass
 
 
-def test_write_field_name_below_limit(tmpdir):
-    filename = tmpdir.join("test.shp").strpath
+def test_write_field_name_below_limit(tmp_path: Path):
+    filename = str(tmp_path / "test.shp")
     with shapefile.Writer(filename, strict=True) as writer:
         writer.field("a" * 5, "C")  # many under length limit
         writer.field("a" * 9, "C")  # 1 under length limit
@@ -1593,8 +1637,8 @@ def test_write_field_name_below_limit(tmpdir):
         assert len(fields[1][0]) == 9
 
 
-def test_write_field_names_above_limit_non_strict(tmpdir):
-    filename = tmpdir.join("test.shp").strpath
+def test_write_field_names_above_limit_non_strict(tmp_path: Path):
+    filename = str(tmp_path / "test.shp")
     with shapefile.Writer(filename, strict=False) as w:
         w.field("a" * 10, "C")  # at length limit
         for length in [11, 20]:  # 1 over, and twice the limit
@@ -1608,8 +1652,8 @@ def test_write_field_names_above_limit_non_strict(tmpdir):
         assert len(fields[2][0]) == 10
 
 
-def test_write_field_names_above_limit_strict(tmpdir):
-    filename = tmpdir.join("test.shp").strpath
+def test_write_field_names_above_limit_strict(tmp_path: Path):
+    filename = str(tmp_path / "test.shp")
     with shapefile.Writer(filename, strict=True) as writer:
         writer.field("a" * 10, "C")  # at length limit
         for length in [11, 20]:  # at 1 over length limitand twice the limit
@@ -1617,13 +1661,13 @@ def test_write_field_names_above_limit_strict(tmpdir):
                 writer.field("a" * length, "C")
 
 
-def test_write_shp_only(tmpdir) -> None:
+def test_write_shp_only(tmp_path: Path) -> None:
     """
     Assert that specifying just the
     shp argument to the shapefile writer
     creates just a shp file.
     """
-    filename = tmpdir.join("test").strpath
+    filename = str(tmp_path / "test")
     with shapefile.Writer(shp=filename + ".shp") as writer:
         writer.point(1, 1)
     assert writer.shp and not writer._shx and not writer._dbf
@@ -1648,13 +1692,13 @@ def test_write_shp_only(tmpdir) -> None:
     assert not os.path.exists(filename + ".dbf")
 
 
-def test_write_shp_shx_only(tmpdir) -> None:
+def test_write_shp_shx_only(tmp_path: Path) -> None:
     """
     Assert that specifying just the shp and
     shx argument to the shapefile writer
     creates just a shp and shx file.
     """
-    filename = tmpdir.join("test").strpath
+    filename = str(tmp_path / "test")
     with shapefile.Writer(shp=filename + ".shp", shx=filename + ".shx") as writer:
         writer.point(1, 1)
     assert writer.shp and writer.shx and not writer._dbf
@@ -1680,13 +1724,13 @@ def test_write_shp_shx_only(tmpdir) -> None:
     assert not os.path.exists(filename + ".dbf")
 
 
-def test_write_shp_dbf_only(tmpdir) -> None:
+def test_write_shp_dbf_only(tmp_path: Path) -> None:
     """
     Assert that specifying just the
     shp and dbf argument to the shapefile writer
     creates just a shp and dbf file.
     """
-    filename = tmpdir.join("test").strpath
+    filename = str(tmp_path / "test")
     with shapefile.Writer(shp=filename + ".shp", dbf=filename + ".dbf") as writer:
         writer.field("field1", "C")  # required to create a valid dbf file
         writer.record("value")
@@ -1714,13 +1758,13 @@ def test_write_shp_dbf_only(tmpdir) -> None:
     assert not os.path.exists(filename + ".shx")
 
 
-def test_write_dbf_only(tmpdir) -> None:
+def test_write_dbf_only(tmp_path: Path) -> None:
     """
     Assert that specifying just the
     dbf argument to the shapefile writer
     creates just a dbf file.
     """
-    filename = tmpdir.join("test").strpath
+    filename = str(tmp_path / "test")
     with shapefile.Writer(dbf=filename + ".dbf") as writer:
         writer.field("field1", "C")  # required to create a valid dbf file
         writer.record("value")
@@ -1745,13 +1789,13 @@ def test_write_dbf_only(tmpdir) -> None:
     assert not os.path.exists(filename + ".shx")
 
 
-def test_write_default_shp_shx_dbf(tmpdir) -> None:
+def test_write_default_shp_shx_dbf(tmp_path: Path) -> None:
     """
     Assert that creating the shapefile writer without
     specifying the shp, shx, or dbf arguments
     creates a set of shp, shx, and dbf files.
     """
-    filename = tmpdir.join("test").strpath
+    filename = str(tmp_path / "test")
     with shapefile.Writer(filename) as writer:
         writer.field("field1", "C")  # required to create a valid dbf file
         writer.record("value")
@@ -1763,29 +1807,29 @@ def test_write_default_shp_shx_dbf(tmpdir) -> None:
     assert os.path.exists(filename + ".dbf")
 
 
-def test_write_pathlike(tmpdir) -> None:
+def test_write_pathlike(tmp_path: Path) -> None:
     """
     Assert that path-like objects can be written.
     Similar to test_write_default_shp_shx_dbf.
     """
-    filename = tmpdir.join("test")
+    filename = str(tmp_path / "test")
     assert not isinstance(filename, str)
     with shapefile.Writer(filename) as writer:
         writer.field("field1", "C")
         writer.record("value")
         writer.null()
-    assert (filename + ".shp").ensure()
-    assert (filename + ".shx").ensure()
-    assert (filename + ".dbf").ensure()
+    assert (filename + ".shp").is_file()
+    assert (filename + ".shx").is_file()
+    assert (filename + ".dbf").is_file()
 
 
-def test_write_filelike(tmpdir) -> None:
+def test_write_filelike(tmp_path: Path) -> None:
     """
     Assert that file-like objects are written correctly.
     """
-    shp = open(tmpdir.join("test.shp").strpath, mode="wb+")
-    shx = open(tmpdir.join("test.shx").strpath, mode="wb+")
-    dbf = open(tmpdir.join("test.dbf").strpath, mode="wb+")
+    shp = open(str(tmp_path / "test.shp"), mode="wb+")
+    shx = open(str(tmp_path / "test.shx"), mode="wb+")
+    dbf = open(str(tmp_path / "test.dbf"), mode="wb+")
     with shapefile.Writer(shx=shx, dbf=dbf, shp=shp) as writer:
         writer.field("field1", "C")  # required to create a valid dbf file
         writer.record("value")
@@ -1794,16 +1838,18 @@ def test_write_filelike(tmpdir) -> None:
     # test that filelike objects were written correctly
     with shapefile.Reader(shp=shp, shx=shx, dbf=dbf) as reader:
         assert len(reader) == 1
-        assert reader.shape(0).shapeType == shapefile.NULL
+        shape = reader.shape(0)
+        assert shape is not None
+        assert shape.shapeType == shapefile.NULL
 
 
-def test_write_close_path(tmpdir) -> None:
+def test_write_close_path(tmp_path: Path) -> None:
     """
     Assert that the Writer close() method
     closes the shp, shx, and dbf files
     on exit, if given paths.
     """
-    sf = shapefile.Writer(tmpdir.join("test"))
+    sf = shapefile.Writer(tmp_path / "test")
     sf.field("field1", "C")  # required to create a valid dbf file
     sf.record("value")
     sf.null()
@@ -1814,20 +1860,22 @@ def test_write_close_path(tmpdir) -> None:
     assert sf.shx.closed is True
 
     # test that opens and reads correctly after
-    with shapefile.Reader(tmpdir.join("test")) as reader:
+    with shapefile.Reader(tmp_path / "test") as reader:
         assert len(reader) == 1
-        assert reader.shape(0).shapeType == shapefile.NULL
+        shape = reader.shape(0)
+        assert shape is not None
+        assert shape.shapeType == shapefile.NULL
 
 
-def test_write_close_filelike(tmpdir) -> None:
+def test_write_close_filelike(tmp_path: Path) -> None:
     """
     Assert that the Writer close() method
     leaves the shp, shx, and dbf files open
     on exit, if given filelike objects.
     """
-    shp = open(tmpdir.join("test.shp").strpath, mode="wb+")
-    shx = open(tmpdir.join("test.shx").strpath, mode="wb+")
-    dbf = open(tmpdir.join("test.dbf").strpath, mode="wb+")
+    shp = open(str(tmp_path / "test.shp"), mode="wb+")
+    shx = open(str(tmp_path / "test.shx"), mode="wb+")
+    dbf = open(str(tmp_path / "test.dbf"), mode="wb+")
     sf = shapefile.Writer(shx=shx, dbf=dbf, shp=shp)
     sf.field("field1", "C")  # required to create a valid dbf file
     sf.record("value")
@@ -1841,16 +1889,18 @@ def test_write_close_filelike(tmpdir) -> None:
     # test that opens and reads correctly after
     with shapefile.Reader(shx=shx, dbf=dbf, shp=shp) as reader:
         assert len(reader) == 1
-        assert reader.shape(0).shapeType == shapefile.NULL
+        shape = reader.shape(0)
+        assert shape is not None
+        assert shape.shapeType == shapefile.NULL
 
 
-def test_write_context_path(tmpdir) -> None:
+def test_write_context_path(tmp_path: Path) -> None:
     """
     Assert that the Writer context manager
     closes the shp, shx, and dbf files
     on exit, if given paths.
     """
-    with shapefile.Writer(tmpdir.join("test")) as sf:
+    with shapefile.Writer(tmp_path / "test") as sf:
         sf.field("field1", "C")  # required to create a valid dbf file
         sf.record("value")
         sf.null()
@@ -1860,20 +1910,22 @@ def test_write_context_path(tmpdir) -> None:
     assert sf.shx.closed is True
 
     # test that opens and reads correctly after
-    with shapefile.Reader(tmpdir.join("test")) as reader:
+    with shapefile.Reader(tmp_path / "test") as reader:
         assert len(reader) == 1
-        assert reader.shape(0).shapeType == shapefile.NULL
+        shape = reader.shape(0)
+        assert shape is not None
+        assert shape.shapeType == shapefile.NULL
 
 
-def test_write_context_filelike(tmpdir) -> None:
+def test_write_context_filelike(tmp_path: Path) -> None:
     """
     Assert that the Writer context manager
     leaves the shp, shx, and dbf files open
     on exit, if given filelike objects.
     """
-    shp = open(tmpdir.join("test.shp").strpath, mode="wb+")
-    shx = open(tmpdir.join("test.shx").strpath, mode="wb+")
-    dbf = open(tmpdir.join("test.dbf").strpath, mode="wb+")
+    shp = open(str(tmp_path / "test.shp"), mode="wb+")
+    shx = open(str(tmp_path / "test.shx"), mode="wb+")
+    dbf = open(str(tmp_path / "test.dbf"), mode="wb+")
     with shapefile.Writer(shx=shx, dbf=dbf, shp=shp) as sf:
         sf.field("field1", "C")  # required to create a valid dbf file
         sf.record("value")
@@ -1886,22 +1938,24 @@ def test_write_context_filelike(tmpdir) -> None:
     # test that opens and reads correctly after
     with shapefile.Reader(shx=shx, dbf=dbf, shp=shp) as reader:
         assert len(reader) == 1
-        assert reader.shape(0).shapeType == shapefile.NULL
+        shape = reader.shape(0)
+        assert shape is not None
+        assert shape.shapeType == shapefile.NULL
 
 
-def test_write_shapefile_extension_ignored(tmpdir) -> None:
+def test_write_shapefile_extension_ignored(tmp_path: Path) -> None:
     """
     Assert that the filename's extension is
     ignored when creating a shapefile.
     """
     base = "test"
     ext = ".abc"
-    filename = tmpdir.join(base + ext).strpath
+    filename = str((tmp_path / base).with_suffix(ext))
     with shapefile.Writer(filename) as writer:
         writer.field("field1", "C")  # required to create a valid dbf file
 
     # assert shp, shx, dbf files exist
-    basepath = tmpdir.join(base).strpath
+    basepath = str(tmp_path / base)
     assert os.path.exists(basepath + ".shp")
     assert os.path.exists(basepath + ".shx")
     assert os.path.exists(basepath + ".dbf")
@@ -1910,12 +1964,12 @@ def test_write_shapefile_extension_ignored(tmpdir) -> None:
     assert not os.path.exists(basepath + ext)
 
 
-def test_write_record(tmpdir) -> None:
+def test_write_record(tmp_path: Path) -> None:
     """
     Test that .record() correctly writes a record using either a list of *args
     or a dict of **kwargs.
     """
-    filename = tmpdir.join("test.shp").strpath
+    filename = str(tmp_path / "test.shp")
     with shapefile.Writer(filename) as writer:
         writer.autoBalance = True
 
@@ -1937,12 +1991,12 @@ def test_write_record(tmpdir) -> None:
             assert record == values
 
 
-def test_write_partial_record(tmpdir) -> None:
+def test_write_partial_record(tmp_path: Path) -> None:
     """
     Test that .record() correctly writes a partial record (given only some of the values)
     using either a list of *args or a dict of **kwargs. Should fill in the gaps.
     """
-    filename = tmpdir.join("test.shp").strpath
+    filename = str(tmp_path / "test.shp")
     with shapefile.Writer(filename) as writer:
         writer.autoBalance = True
 
@@ -1968,17 +2022,17 @@ def test_write_partial_record(tmpdir) -> None:
         assert len(reader.records()) == 4
 
 
-def test_write_geojson(tmpdir) -> None:
+def test_write_geojson(tmp_path: Path) -> None:
     """
     Assert that the output of geo interface can be written to json.
     """
-    filename = tmpdir.join("test").strpath
+    filename = str(tmp_path / "test")
     with shapefile.Writer(filename) as w:
         w.field("TEXT", "C")
         w.field("NUMBER", "N")
         w.field("DATE", "D")
         w.record("text", 123, datetime.date(1898, 1, 30))
-        w.record("text", 123, [1998, 1, 30])
+        w.record("text", 123, (1998, 1, 30))
         w.record("text", 123, "19980130")
         w.record("text", 123, "-9999999")  # faulty date
         w.record(None, None, None)
@@ -2001,11 +2055,11 @@ shape_types = [
 
 
 @pytest.mark.parametrize("shape_type", shape_types)
-def test_write_empty_shapefile(tmpdir, shape_type) -> None:
+def test_write_empty_shapefile(tmp_path: Path, shape_type: int) -> None:
     """
     Assert that can write an empty shapefile, for all different shape types.
     """
-    filename = tmpdir.join("test").strpath
+    filename = str(tmp_path / "test")
     with shapefile.Writer(filename, shapeType=shape_type) as w:
         w.field("field1", "C")  # required to create a valid dbf file
 
@@ -2022,32 +2076,32 @@ def test_write_empty_shapefile(tmpdir, shape_type) -> None:
         assert len(r.shapes()) == 0
 
 
-def test_write_multipatch(tmpdir) -> None:
+def test_write_multipatch(tmp_path: Path) -> None:
     """Duplicates one of the doctests that gets filtered out"""
-    w = shapefile.Writer(tmpdir / "multipatch")
+    w = shapefile.Writer(tmp_path / "multipatch")
     w.field("name", "C")
 
     w.multipatch(
         [
             [
-                [0, 0, 0],
-                [0, 0, 3],
-                [5, 0, 0],
-                [5, 0, 3],
-                [5, 5, 0],
-                [5, 5, 3],
-                [0, 5, 0],
-                [0, 5, 3],
-                [0, 0, 0],
-                [0, 0, 3],
+                (0, 0, 0),
+                (0, 0, 3),
+                (5, 0, 0),
+                (5, 0, 3),
+                (5, 5, 0),
+                (5, 5, 3),
+                (0, 5, 0),
+                (0, 5, 3),
+                (0, 0, 0),
+                (0, 0, 3),
             ],  # TRIANGLE_STRIP for house walls
             [
-                [2.5, 2.5, 5],
-                [0, 0, 3],
-                [5, 0, 3],
-                [5, 5, 3],
-                [0, 5, 3],
-                [0, 0, 3],
+                (2.5, 2.5, 5),
+                (0, 0, 3),
+                (5, 0, 3),
+                (5, 5, 3),
+                (0, 5, 3),
+                (0, 0, 3),
             ],  # TRIANGLE_FAN for pointed house roof
         ],
         partTypes=[shapefile.TRIANGLE_STRIP, shapefile.TRIANGLE_FAN],
@@ -2067,7 +2121,7 @@ DATES = [
 
 
 @pytest.mark.parametrize("expected_date", DATES)
-def test_round_trip_dbf_date_record(expected_date):
+def test_round_trip_dbf_date_record(expected_date: datetime.date) -> None:
     stream = io.BytesIO()
     dbf_w = shapefile.DbfWriter(dbf=stream)
     dbf_w.field("Date", "D")
@@ -2075,7 +2129,9 @@ def test_round_trip_dbf_date_record(expected_date):
     dbf_w.close()
 
     dbf_r = shapefile.DbfReader(dbf=stream)
-    dbf_r.record(0)[0] == expected_date
+    record = dbf_r.record(0)
+    assert record is not None
+    assert record[0] == expected_date
     dbf_r.close()
 
 
@@ -2085,7 +2141,12 @@ FIELD_VALUE_ERRORS = [
 
 
 @pytest.mark.parametrize("value,encoded_len,codec,errors", FIELD_VALUE_ERRORS)
-def test_encode_dbf_field_padding_bytes_errors(value, encoded_len, codec, errors):
+def test_encode_dbf_field_padding_bytes_errors(
+    value: str,
+    encoded_len: int,
+    codec: str,
+    errors: str,
+) -> None:
     s = io.BytesIO()
     w = shapefile.DbfWriter(dbf=s, encoding=codec, encodingErrors=errors, strict=True)
     w.field("name", "C", size=len(value))
@@ -2105,7 +2166,12 @@ LONG_FIELD_NAMES = [
 
 
 @pytest.mark.parametrize("name,encoded_len,codec,errors", LONG_FIELD_NAMES)
-def test_encode_dbf_field_name_truncation(name, encoded_len, codec, errors):
+def test_encode_dbf_field_name_truncation(
+    name: str,
+    encoded_len: int,
+    codec: str,
+    errors: str,
+) -> None:
     stream = io.BytesIO()
     w = shapefile.DbfWriter(
         stream,
@@ -2150,7 +2216,12 @@ TEST_ENCODING_WARNINGS_FIELD_NAMES = [
 @pytest.mark.parametrize(
     "name,encoded_len,codec,errors", TEST_ENCODING_WARNINGS_FIELD_NAMES
 )
-def test_encode_dbf_field_name_padding(name, encoded_len, codec, errors):
+def test_encode_dbf_field_name_padding(
+    name: str,
+    encoded_len: int,
+    codec: str,
+    errors: str,
+) -> None:
     stream = io.BytesIO()
     w = shapefile.DbfWriter(
         stream,
@@ -2187,7 +2258,12 @@ NON_ASCII_FIELD_NAMES = [
 
 
 @pytest.mark.parametrize("name,encoded_len,codec,errors", NON_ASCII_FIELD_NAMES)
-def test_encode_dbf_field_name_corruption(name, encoded_len, codec, errors):
+def test_encode_dbf_field_name_corruption(
+    name: str,
+    encoded_len: int,
+    codec: str,
+    errors: str,
+) -> None:
     stream = io.BytesIO()
     w = shapefile.DbfWriter(
         stream,
@@ -2212,7 +2288,12 @@ TEST_STR_VALUES = (
 
 
 @pytest.mark.parametrize("value,encoded_len,codec,errors", TEST_STR_VALUES)
-def test_encode_dbf_field_values(value, encoded_len, codec, errors):
+def test_encode_dbf_field_values(
+    value: str,
+    encoded_len: int,
+    codec: str,
+    errors: str,
+) -> None:
     stream = io.BytesIO()
     w = shapefile.DbfWriter(
         stream,
@@ -2231,12 +2312,14 @@ def test_encode_dbf_field_values(value, encoded_len, codec, errors):
         r = shapefile.DbfReader(
             stream, encoding=codec, encodingErrors=errors, strict=False
         )
-        assert r.record(0)[0] == value
+        record = r.record(0)
+        assert record is not None
+        assert record[0] == value
     r.close()
 
 
 @pytest.fixture
-def tmp_latin1_shapefile_shp(tmp_path):
+def tmp_latin1_shapefile_shp(tmp_path: Path) -> Path:
     name = "latin1"
     test_shapefile_dir = tmp_path / name
     test_shapefile_dir.mkdir()
@@ -2253,7 +2336,11 @@ ENCODINGS_AND_CONTEXTS = [
 
 
 @pytest.mark.parametrize("encoding, context", ENCODINGS_AND_CONTEXTS)
-def test_read_latin1_shapefile(encoding, context, tmp_latin1_shapefile_shp) -> None:
+def test_read_latin1_shapefile(
+    encoding: str,
+    context: contextlib.AbstractContextManager[Any],
+    tmp_latin1_shapefile_shp: Path,
+) -> None:
     """Extend the smoke test in README.md doctests"""
 
     assert tmp_latin1_shapefile_shp.is_file()
@@ -2268,7 +2355,9 @@ def test_read_latin1_shapefile(encoding, context, tmp_latin1_shapefile_shp) -> N
 
 @pytest.mark.parametrize("encoding, context", ENCODINGS_AND_CONTEXTS)
 def test_read_latin1_shapefile_cpg_file(
-    encoding, context, tmp_latin1_shapefile_shp
+    encoding: str,
+    context: contextlib.AbstractContextManager[Any],
+    tmp_latin1_shapefile_shp: Path,
 ) -> None:
     """Extend the smoke test in README.md doctests"""
 
@@ -2303,7 +2392,7 @@ def test_strict_ShpWriter_wont_write_corrupt_short_file() -> None:
     with pytest.raises(shapefile.ShapefileException):
         w = shapefile.ShpWriter(shp=stream, strict=True)
         w.shape(
-            shapefile.Polygon(lines=[[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 0.0]]])
+            shapefile.Polygon(lines=[[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 0.0)]])
         )
         w.close()
 
