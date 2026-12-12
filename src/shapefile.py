@@ -4845,11 +4845,16 @@ class DbfWriter(_WriterBase):
             self.last_updated = date.today()
         year = self.last_updated.year
         year -= 1900
+        if year < 0 or year >= 256:
+            raise ValueError(
+                "Need: 0 <= Num years since 1900 <= 255 "
+                f"to encode as a single byte. Got: {self.last_updated}"
+            )
 
         # Ensure has at least one field
         if self.require_fields and not self.fields:
             raise dbfFileException(
-                "Shapefile dbf file must contain at least one data field "
+                "Dbf file must contain at least one data field "
                 f"(require_fields: {self.require_fields}, fields: {self.fields})"
             )
         numRecs = self.recNum
@@ -5443,6 +5448,8 @@ class Writer(_HasExitStack):
         shx: str | PathLike[Any] | WriteSeekableBinStream | None = None,
         dbf: str | PathLike[Any] | WriteSeekableBinStream | None = None,
         require_fields: bool = True,
+        dbf_version: int = 3,
+        dbf_last_updated: date | None = None,
         # Keep kwargs even though unused, to preserve PyShp 2.4 API
         **kwargs: Any,
     ) -> None:
@@ -5497,6 +5504,8 @@ class Writer(_HasExitStack):
                 encoding=encoding,
                 encodingErrors=encodingErrors,
                 strict=strict,
+                version=dbf_version,
+                last_updated=dbf_last_updated,
                 require_fields=require_fields,
             )
             self.exit_stack.enter_context(self._dbf_writer)

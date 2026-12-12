@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import contextlib
-import datetime
 import functools
 import io
 import itertools
@@ -9,6 +8,7 @@ import os
 import string
 import warnings
 from collections.abc import Iterable, Iterator
+from datetime import date
 from typing import Any, TypedDict, TypeVar
 
 import pytest
@@ -902,7 +902,7 @@ def test_dbf_Field_roundtrips(encoding_and_dbf_field: tuple[str, FieldsKwargs]) 
 ascii_printable = string.ascii_letters + string.digits + string.punctuation + " "
 
 
-def date_to_str(d: datetime.date) -> str:
+def date_to_str(d: date) -> str:
     return d.strftime("%Y%m%d").zfill(8)
 
 
@@ -911,7 +911,7 @@ RecordSearchStrategy = (
     | SearchStrategy[int]
     | SearchStrategy[float]
     | SearchStrategy[bool | None]
-    | SearchStrategy[str | datetime.date]
+    | SearchStrategy[str | date]
 )
 
 
@@ -962,7 +962,7 @@ def _dbf_encoding_fields_and_record_strategy(
     return encoding, fields, record_strategy
 
 
-RecVal = int | float | datetime.date | bool | str
+RecVal = int | float | date | bool | str
 Rec = tuple[RecVal, ...]
 
 
@@ -1024,9 +1024,9 @@ def _assert_actual_matches_expected_records(
             field_type = field["field_type"]
             decimal = field["decimal"]
             if field_type == "D":
-                if isinstance(expected, datetime.date):
+                if isinstance(expected, date):
                     expected = date_to_str(expected)
-                if isinstance(actual, datetime.date):
+                if isinstance(actual, date):
                     actual = date_to_str(actual)
             elif field_type in ("N", "F") and decimal >= 1:
                 expected = float(format(expected, f".{decimal}f"))
@@ -1096,16 +1096,29 @@ def _write_fields_and_records_to_strict(
 @pytest.mark.hypothesis
 @pytest.mark.hypothesis_dbf
 @settings(suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large])
-@given(codec_fields_and_records=dbf_encoding_fields_and_records())
+@given(
+    codec_fields_and_records=dbf_encoding_fields_and_records(),
+    version=integers(min_value=0, max_value=255),
+    # Num years from 1900 must pack into one uint 8
+    last_updated=dates(min_value=date(1900, 1, 1), max_value=date(2155, 12, 31)),
+)
 def test_dbf_reader_writer_roundtrip(
     codec_fields_and_records: tuple[str, list[FieldsKwargs], list[Rec], list[bool]],
+    version: int,
+    last_updated: date,
 ) -> None:
     codec, fields, records, del_flags = codec_fields_and_records
     stream = io.BytesIO()
 
     # pytest.raises and pytest.warns can obscure other
     # exceptions inside them, when iterating on the test code
-    w = shp.DbfWriter(dbf=stream, encoding=codec, strict=True)
+    w = shp.DbfWriter(
+        dbf=stream,
+        encoding=codec,
+        strict=True,
+        version=version,
+        last_updated=last_updated,
+    )
 
     written_fields, written_records = _write_fields_and_records_to_strict(
         w,
@@ -1124,6 +1137,8 @@ def test_dbf_reader_writer_roundtrip(
         _get_fields_r_context(codec),
         shp.DbfReader(dbf=stream, encoding=codec, strict=True) as r,
     ):
+        assert r.version == version
+        assert r.last_updated == last_updated
         _assert_reader_matches_expected_fields(r, written_fields, True)
         _assert_reader_matches_expected_records(r, written_fields, written_records)
 
