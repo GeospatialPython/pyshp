@@ -102,6 +102,7 @@ See also the Older version Changes section below
 ### Writing data
  - Dates (in attribute records) can now be specified as tuples (of three integers).
  - Allow fields to be empty in Writer and DbfWriter if require_fields=False.
+ - Writer and DbfWriter can customise version and last_updated date.
 ### Type hints
  - Readers and Writers now preserve their types when used as context managers (@chainyo)
  - Tests now statically typed.

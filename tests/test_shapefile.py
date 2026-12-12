@@ -2,6 +2,7 @@
 This module tests the functionality of shapefile.py.
 """
 
+import codecs
 import contextlib
 import datetime
 import io
@@ -9,6 +10,7 @@ import json
 import os.path
 import shutil
 import struct
+from encodings.aliases import aliases
 from pathlib import Path
 from typing import Any
 
@@ -2154,6 +2156,42 @@ def test_truncate_utf8_str_encoding_raises() -> None:
             shapefile._truncate_utf8_str_encoding(
                 s, encoded, size, allow_empty_str=False
             )
+
+
+NON_BINARY_ENCODINGS = {
+    "zlib_codec",
+    "hex_codec",
+    "uu_codec",
+    "rot_13",
+    "base64_codec",
+    "bz2_codec",
+    "quopri_codec",
+}
+
+BINARY_ENCODINGS = set()
+for alias in aliases.values():
+    alias = alias.lower()
+    if alias in NON_BINARY_ENCODINGS:
+        continue
+    try:
+        codecs.lookup(alias)
+    except LookupError:
+        continue
+    BINARY_ENCODINGS.add(alias)
+
+
+@pytest.mark.parametrize("enc", BINARY_ENCODINGS)
+def test_BOM_and_dbf_decoded_pad_bytes(enc: str) -> None:
+    BOM, _spaces, _mixed, _nulls = shapefile._BOM_and_dbf_decoded_pad_bytes(b" ", enc)
+
+
+# The only two known encodings with BOMs (e.g. b'\xff\xfe' and b'\xff\xfe\x00\x00')
+@pytest.mark.parametrize("enc", ["utf_16", "utf_32"])
+def test_encode_dbf_string_edge_cases(enc: str) -> None:
+    with pytest.raises(ValueError):
+        # Attempt to truncate encoded ascii space to
+        # a shorter byte-string than enc's BOM
+        shapefile._encode_dbf_string(" ", size=1, pad_byte=b" ", encoding=enc)
 
 
 DATES = [
