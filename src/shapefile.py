@@ -3132,15 +3132,22 @@ class DbfReader(_HasExitStack):
         """Returns the number of records in the .dbf file."""
         return self.numRecords
 
+    @property
+    def last_updated(self) -> date:
+        return date(self._year_since_1900 + 1900, self._month, self._day)
+
     def _dbfHeader(self) -> None:
         """Reads a dbf header. Xbase-related code borrows heavily from
         ActiveState Python Cookbook Recipe 362715 by Raymond Hettinger
         """
 
-        # read relevant header parts
         self.file.seek(0)
+        # The struct format str from DbfWriter._header is "<BBBBLHH20x"
+        self.version, self._year_since_1900, self._month, self._day = cast(
+            tuple[int, int, int, int], unpack("<BBBB", self.file.read(4))
+        )
         self.numRecords, self._dbfHdrLength, self._record_length = cast(
-            tuple[int, int, int], unpack("<xxxxLHH20x", self.file.read(32))
+            tuple[int, int, int], unpack("<LHH20x", self.file.read(28))
         )
 
         # read fields
@@ -5002,6 +5009,7 @@ class DbfWriter(_WriterBase):
 
             if str_val is None:
                 # Types C and M, and anything else, value is forced to string.
+                # TODO: Handle value being None explicitly.  E.g. map  to "" instead of "None".
                 str_val = str(value)
 
                 encoded = str_val.encode(self.encoding, self.encodingErrors)
