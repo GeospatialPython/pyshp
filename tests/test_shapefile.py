@@ -2146,6 +2146,16 @@ def test_write_multipatch(tmp_path: Path) -> None:
     w.close()
 
 
+def test_truncate_utf8_str_encoding_raises() -> None:
+    s = "🍌"
+    encoded = s.encode("utf8")  # Banana emoji utf8-encodes to 4 bytes
+    for size in range(1, 4):
+        with pytest.raises(ValueError):
+            shapefile._truncate_utf8_str_encoding(
+                s, encoded, size, allow_empty_str=False
+            )
+
+
 DATES = [
     datetime.date(*triple)
     for triple in [

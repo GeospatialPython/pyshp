@@ -319,19 +319,24 @@ def _truncate_utf8_str_encoding(
     encoded: bytes,
     size: int,
     encodingErrors: str = "strict",
+    allow_empty_str: bool = True,
 ) -> tuple[bytes, str]:
-    """Truncates the utf8 encoding, encoded
+    """Efficiently truncates the utf8 encoding, encoded,
     of a string s to size bytes.
     Exploits the fact that only UTF-8 continuation
     bytes match 0b10xxxxxx, so we can find the split
     much faster.
+    Raises ValueError if truncation to length <= size
+    not possible.
     """
     if len(encoded) <= size:
         return encoded, s
 
     # Iterate over i, the index of the next byte after
     # the candidate remaining byte string
-    for i in reversed(range(size + 1)):
+    lowest = 0 if allow_empty_str else 1
+
+    for i in reversed(range(lowest, size + 1)):
         first_byte_to_drop: int = encoded[i]
 
         # If first two bits == 10, it's a continuation byte.
