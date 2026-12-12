@@ -4788,6 +4788,7 @@ class DbfWriter(_WriterBase):
 
         self.fields: list[Field] = []
         self.recNum = 0
+        self._header(require_fields=False)  # No fields needed for now.
         self._is_utf8 = encoding.replace("-", "").replace("_", "").lower() == "utf8"
 
         (
@@ -4837,8 +4838,10 @@ class DbfWriter(_WriterBase):
         # + 1 for deletion flag.
         return sum(field.size for field in self.fields) + 1
 
-    def _header(self) -> None:
+    def _header(self, require_fields: bool | None = None) -> None:
         """Writes the dbf header and field descriptors."""
+        if require_fields is None:
+            require_fields = self.require_fields
         f = self.file
         f.seek(0)
         if self.last_updated is None:
@@ -4852,7 +4855,7 @@ class DbfWriter(_WriterBase):
             )
 
         # Ensure has at least one field
-        if self.require_fields and not self.fields:
+        if require_fields and not self.fields:
             raise dbfFileException(
                 "Dbf file must contain at least one data field "
                 f"(require_fields: {self.require_fields}, fields: {self.fields})"
