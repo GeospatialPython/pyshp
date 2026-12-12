@@ -99,8 +99,16 @@ part of your geospatial project.
 See also the Older version Changes section below
 
 ## 3.1.15.dev
+### Writing data
+ - Dates (in attribute records) can now be specified as tuples (of three integers).
+### Type hints
+ - Readers and Writers now preserve their types when used as context managers (@chainyo)
+ - Tests now statically typed.
+ - Reader and ShpReader shape methods accept lists, tuples of 4 floats etc. for bbox.
+ - Writer and DbfWriter accept None as a Dbf record value (mostly to indicate "missing").
 ### Testing
  - Treat warnings as exceptions in all tests except network tests.
+ - Added Coverage to CI.
 
 ## 3.1.14
 ### Feature

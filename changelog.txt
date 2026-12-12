@@ -1,6 +1,13 @@
 VERSION 3.1.15.dev
+2026-12-11
+	* Dates (in attribute records) can now be specified as tuples (of three integers).
+	* Readers and Writers now preserve their types when used as context managers (@chainyo).
+	* Tests now statically typed.
+	* Reader and ShpReader shape methods accept lists, tuples of 4 floats etc. for bbox.
+	* Writer and DbfWriter accept None as a Dbf record value (mostly to indicate "missing").
 2026-12-09
 	* Treat warnings as exceptions in all tests except network tests.
+	* Added Coverage to CI.
 
 VERSION 3.1.14
 2026-12-09
