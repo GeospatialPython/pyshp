@@ -18,7 +18,6 @@ import logging
 import os
 import sys
 import tempfile
-import time
 import warnings
 import zipfile
 from collections.abc import (
@@ -315,22 +314,29 @@ class Decoder(Protocol):
     ) -> str: ...
 
 
-def _truncate_utf8_str(
+def _truncate_utf8_str_encoding(
     s: str,
     encoded: bytes,
     size: int,
     encodingErrors: str = "strict",
+    allow_empty_str: bool = True,
 ) -> tuple[bytes, str]:
-    """Exploits the fact that only UTF-8 continuation
+    """Efficiently truncates the utf8 encoding, encoded,
+    of a string s to size bytes.
+    Exploits the fact that only UTF-8 continuation
     bytes match 0b10xxxxxx, so we can find the split
     much faster.
+    Raises ValueError if truncation to length <= size
+    not possible.
     """
     if len(encoded) <= size:
         return encoded, s
 
     # Iterate over i, the index of the next byte after
     # the candidate remaining byte string
-    for i in reversed(range(size)):
+    lowest = 0 if allow_empty_str else 1
+
+    for i in reversed(range(lowest, size + 1)):
         first_byte_to_drop: int = encoded[i]
 
         # If first two bits == 10, it's a continuation byte.
@@ -352,16 +358,14 @@ def _BOM_and_dbf_decoded_pad_bytes(
     pad_byte: Literal[b" ", b"\x00"],
     encoding: str = "utf8",
 ) -> tuple[bytes, dict[str, bytes], dict[str, bytes], dict[str, bytes]]:
-    try:
-        BOM = "".encode(encoding)
-    except UnicodeEncodeError:
-        BOM = b""
+
+    BOM = "".encode(encoding)
 
     N: int  # code-unit size in bytes (possible length of
     #        byte strings, that a single code point could encode to)
-    if encoding.lower().startswith("utf32"):
+    if encoding.lower().replace("_", "").startswith("utf32"):
         N = 4
-    elif encoding.lower().startswith("utf16"):
+    elif encoding.lower().replace("_", "").startswith("utf16"):
         # Null bytes and ascii spaces don't encode to Surrogate-pairs
         N = 2
     else:
@@ -4765,6 +4769,9 @@ class DbfWriter(_WriterBase):
         max_num_fields: int = 2046,
         strict: bool = False,
         # Keep kwargs even though unused, to preserve PyShp 2.4 API
+        version: int = 3,
+        last_updated: date | None = None,
+        require_fields: bool = True,
         **kwargs: Any,
     ):
         super().__init__(file=dbf)
@@ -4773,9 +4780,13 @@ class DbfWriter(_WriterBase):
         self.encodingErrors = encodingErrors
         self.max_num_fields = max_num_fields
         self.strict = strict
+        self.version = version
+        self.last_updated = last_updated
+        self.require_fields = require_fields
 
         self.fields: list[Field] = []
         self.recNum = 0
+        self._header(require_fields=False)  # No fields needed for now.
         self._is_utf8 = encoding.replace("-", "").replace("_", "").lower() == "utf8"
 
         (
@@ -4825,26 +4836,36 @@ class DbfWriter(_WriterBase):
         # + 1 for deletion flag.
         return sum(field.size for field in self.fields) + 1
 
-    def _header(self) -> None:
+    def _header(self, require_fields: bool | None = None) -> None:
         """Writes the dbf header and field descriptors."""
+        if require_fields is None:
+            require_fields = self.require_fields
         f = self.file
         f.seek(0)
-        version = 3
-        year, month, day = time.localtime()[:3]
+        if self.last_updated is None:
+            self.last_updated = date.today()
+        year = self.last_updated.year
         year -= 1900
+        if year < 0 or year >= 256:
+            raise ValueError(
+                "Need: 0 <= Num years since 1900 <= 255 "
+                f"to encode as a single byte. Got: {self.last_updated}"
+            )
+
         # Ensure has at least one field
-        if not self.fields:
+        if require_fields and not self.fields:
             raise dbfFileException(
-                "Shapefile dbf file must contain at least one field."
+                "Dbf file must contain at least one data field "
+                f"(require_fields: {self.require_fields}, fields: {self.fields})"
             )
         numRecs = self.recNum
 
         header = pack(
             "<BBBBLHH20x",
-            version,
+            self.version,
             year,
-            month,
-            day,
+            self.last_updated.month,
+            self.last_updated.day,
             numRecs,
             self._header_length,
             self._record_length,
@@ -5028,7 +5049,7 @@ class DbfWriter(_WriterBase):
                         encoded = encoded[:size]
                         trimmed = str_val[:size]
                     elif self._is_utf8:
-                        encoded, trimmed = _truncate_utf8_str(
+                        encoded, trimmed = _truncate_utf8_str_encoding(
                             str_val, encoded, size, self.encodingErrors
                         )
 
@@ -5427,6 +5448,9 @@ class Writer(_HasExitStack):
         shp: str | PathLike[Any] | WriteSeekableBinStream | None = None,
         shx: str | PathLike[Any] | WriteSeekableBinStream | None = None,
         dbf: str | PathLike[Any] | WriteSeekableBinStream | None = None,
+        require_fields: bool = True,
+        dbf_version: int = 3,
+        dbf_last_updated: date | None = None,
         # Keep kwargs even though unused, to preserve PyShp 2.4 API
         **kwargs: Any,
     ) -> None:
@@ -5443,9 +5467,9 @@ class Writer(_HasExitStack):
         # User settable - see ### Geometry and Record Balancing in README.md
         self.autoBalance = autoBalance
 
-        self._shp: str | PathLike[Any] | WriteSeekableBinStream | None = shp
-        self._shx: str | PathLike[Any] | WriteSeekableBinStream | None = shx
-        self._dbf: str | PathLike[Any] | WriteSeekableBinStream | None = dbf
+        self._shp = shp
+        self._shx = shx
+        self._dbf = dbf
         self._shp_writer: ShpWriter | None = None
         self._shx_writer: ShxWriter | None = None
         self._dbf_writer: DbfWriter | None = None
@@ -5481,6 +5505,9 @@ class Writer(_HasExitStack):
                 encoding=encoding,
                 encodingErrors=encodingErrors,
                 strict=strict,
+                version=dbf_version,
+                last_updated=dbf_last_updated,
+                require_fields=require_fields,
             )
             self.exit_stack.enter_context(self._dbf_writer)
 

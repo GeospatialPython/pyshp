@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import contextlib
-import datetime
 import functools
 import io
 import itertools
@@ -9,6 +8,7 @@ import os
 import string
 import warnings
 from collections.abc import Iterable, Iterator
+from datetime import date
 from typing import Any, TypedDict, TypeVar
 
 import pytest
@@ -902,7 +902,7 @@ def test_dbf_Field_roundtrips(encoding_and_dbf_field: tuple[str, FieldsKwargs]) 
 ascii_printable = string.ascii_letters + string.digits + string.punctuation + " "
 
 
-def date_to_str(d: datetime.date) -> str:
+def date_to_str(d: date) -> str:
     return d.strftime("%Y%m%d").zfill(8)
 
 
@@ -911,7 +911,7 @@ RecordSearchStrategy = (
     | SearchStrategy[int]
     | SearchStrategy[float]
     | SearchStrategy[bool | None]
-    | SearchStrategy[str | datetime.date]
+    | SearchStrategy[str | date]
 )
 
 
@@ -962,7 +962,7 @@ def _dbf_encoding_fields_and_record_strategy(
     return encoding, fields, record_strategy
 
 
-RecVal = int | float | datetime.date | bool | str
+RecVal = int | float | date | bool | str
 Rec = tuple[RecVal, ...]
 
 
@@ -1024,9 +1024,9 @@ def _assert_actual_matches_expected_records(
             field_type = field["field_type"]
             decimal = field["decimal"]
             if field_type == "D":
-                if isinstance(expected, datetime.date):
+                if isinstance(expected, date):
                     expected = date_to_str(expected)
-                if isinstance(actual, datetime.date):
+                if isinstance(actual, date):
                     actual = date_to_str(actual)
             elif field_type in ("N", "F") and decimal >= 1:
                 expected = float(format(expected, f".{decimal}f"))
@@ -1096,16 +1096,29 @@ def _write_fields_and_records_to_strict(
 @pytest.mark.hypothesis
 @pytest.mark.hypothesis_dbf
 @settings(suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large])
-@given(codec_fields_and_records=dbf_encoding_fields_and_records())
+@given(
+    codec_fields_and_records=dbf_encoding_fields_and_records(),
+    version=integers(min_value=0, max_value=255),
+    # Num years from 1900 must pack into one uint 8
+    last_updated=dates(min_value=date(1900, 1, 1), max_value=date(2155, 12, 31)),
+)
 def test_dbf_reader_writer_roundtrip(
     codec_fields_and_records: tuple[str, list[FieldsKwargs], list[Rec], list[bool]],
+    version: int,
+    last_updated: date,
 ) -> None:
     codec, fields, records, del_flags = codec_fields_and_records
     stream = io.BytesIO()
 
     # pytest.raises and pytest.warns can obscure other
     # exceptions inside them, when iterating on the test code
-    w = shp.DbfWriter(dbf=stream, encoding=codec, strict=True)
+    w = shp.DbfWriter(
+        dbf=stream,
+        encoding=codec,
+        strict=True,
+        version=version,
+        last_updated=last_updated,
+    )
 
     written_fields, written_records = _write_fields_and_records_to_strict(
         w,
@@ -1124,42 +1137,10 @@ def test_dbf_reader_writer_roundtrip(
         _get_fields_r_context(codec),
         shp.DbfReader(dbf=stream, encoding=codec, strict=True) as r,
     ):
+        assert r.version == version
+        assert r.last_updated == last_updated
         _assert_reader_matches_expected_fields(r, written_fields, True)
         _assert_reader_matches_expected_records(r, written_fields, written_records)
-
-
-@pytest.mark.hypothesis
-@pytest.mark.hypothesis_dbf
-@settings(suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large])
-@given(codec_fields_and_records=dbf_encoding_fields_and_records())
-def test_dbf_reader_writer_roundtrip_inc_deleted_recs(
-    codec_fields_and_records: tuple[str, list[FieldsKwargs], list[Rec], list[bool]],
-) -> None:
-    codec, fields, records, del_flags = codec_fields_and_records
-    stream = io.BytesIO()
-
-    # pytest.raises and pytest.warns can obscure other
-    # exceptions inside them, when iterating on the test code
-    w = shp.DbfWriter(dbf=stream, encoding=codec, strict=True)
-
-    written_fields, written_records = _write_fields_and_records_to_strict(
-        w,
-        fields,
-        records,
-        del_flags,
-        use_del_flags=True,
-    )
-
-    if not written_fields or written_records is None:
-        return
-
-    w.close()
-
-    with (
-        _get_fields_r_context(codec),
-        shp.DbfReader(dbf=stream, encoding=codec, strict=True) as r,
-    ):
-        _assert_reader_matches_expected_fields(r, written_fields, True)
 
         expected_undeleted_records = [
             (del_flag, rec) for (del_flag, rec) in written_records if not del_flag
@@ -1199,7 +1180,7 @@ def codes_codecs_fields_shapes_and_records(
 @pytest.mark.hypothesis_dbf
 @settings(suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large])
 @given(codes_codecs_fields_shapes_and_records=codes_codecs_fields_shapes_and_records())
-def test_shapefile_reader_writer_roundtrip(
+def test_shapefile_writer_reader_iterShapeRecords(
     codes_codecs_fields_shapes_and_records: tuple[
         int, str, list[FieldsKwargs], list[ShapeT], list[Rec], list[bool]
     ],
@@ -1215,54 +1196,8 @@ def test_shapefile_reader_writer_roundtrip(
     }
     w = shp.Writer(shapeType=code_ex, encoding=encoding, strict=True, **streams)  # type: ignore[arg-type]
 
-    expected_shapes = []
-
-    written_fields, written_records = _write_fields_and_records_to_strict(
-        w.dbf_writer, fields, records, del_flags, use_del_flags=True
-    )
-
-    if not written_fields or written_records is None:
-        try:
-            w.close()
-        except shp.dbfFileException:
-            pass
-        return
-
-    for shape, del_flag, written_record in zip(shapes, del_flags, written_records):
-        w.shape(shape)
-        expected_shapes.append(shape)
-
-    w.close()
-
-    with (
-        _get_fields_r_context(encoding),
-        shp.Reader(encoding=encoding, strict=True, **streams) as r,  # type: ignore[arg-type]
-    ):
-        _assert_reader_matches_expected_fields(r, written_fields, True)
-        _assert_reader_matches_expected_records(r, written_fields, written_records)
-        _assert_reader_matches_expected_shapes(r, code_ex, expected_shapes)
-
-
-@pytest.mark.hypothesis
-@pytest.mark.hypothesis_dbf
-@settings(suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large])
-@given(codes_codecs_fields_shapes_and_records=codes_codecs_fields_shapes_and_records())
-def test_shapefile_writer_reader_iterShapeRecords_with_deleted_records(
-    codes_codecs_fields_shapes_and_records: tuple[
-        int, str, list[FieldsKwargs], list[ShapeT], list[Rec], list[bool]
-    ],
-) -> None:
-
-    code_ex, encoding, fields, shapes, records, del_flags = (
-        codes_codecs_fields_shapes_and_records
-    )
-    streams = {
-        "shp": io.BytesIO(),
-        "shx": io.BytesIO(),
-        "dbf": io.BytesIO(),
-    }
-    w = shp.Writer(shapeType=code_ex, encoding=encoding, strict=True, **streams)  # type: ignore[arg-type]
-
+    written_shapes = []
+    # expected = excluding shapes whose record's del_flag is marked
     expected_shapes = []
     expected_records = []
 
@@ -1282,7 +1217,8 @@ def test_shapefile_writer_reader_iterShapeRecords_with_deleted_records(
         return
 
     for shape, (del_flag, written_record) in zip(shapes, written_records):
-        w.shape(shape)
+        w.shape(shape)  # Always write the shape, so we can test if they're skipped
+        written_shapes.append(shape)
         if not del_flag:
             expected_shapes.append(shape)
             expected_records.append((del_flag, written_record))
@@ -1294,7 +1230,9 @@ def test_shapefile_writer_reader_iterShapeRecords_with_deleted_records(
         shp.Reader(encoding=encoding, strict=True, **streams) as r,  # type: ignore[arg-type]
     ):
         _assert_reader_matches_expected_fields(r, written_fields, True)
-        assert r.shapeType == code_ex
+
+        _assert_reader_matches_expected_records(r, written_fields, written_records)
+        _assert_reader_matches_expected_shapes(r, code_ex, written_shapes)
 
         actual_shapes = []
         actual_records = []
@@ -1306,3 +1244,29 @@ def test_shapefile_writer_reader_iterShapeRecords_with_deleted_records(
         _assert_actual_matches_expected_records(
             actual_records, expected_records, written_fields
         )
+
+
+@composite
+def string_and_length_to_truncate_encoding_to(
+    draw: Any,
+    encoding: str = "utf8",
+    min_size: int = 0,
+    max_size: int = 70,
+) -> tuple[str, int]:
+    s = draw(
+        text(alphabet=characters(codec="utf8"), min_size=min_size, max_size=max_size)
+    )
+    i = draw(integers(min_value=0, max_value=len(s)))
+    return s, i
+
+
+@pytest.mark.hypothesis
+@pytest.mark.hypothesis_dbf
+@given(s_and_size=string_and_length_to_truncate_encoding_to())
+def test_truncate_utf8_str_encoding(s_and_size: tuple[str, int]) -> None:
+    s, size = s_and_size
+    encoded = s.encode("utf8")
+    truncated_bytes, truncated_str = shp._truncate_utf8_str_encoding(s, encoded, size)
+    assert len(truncated_bytes) <= size
+    assert encoded.startswith(truncated_bytes)
+    assert s.startswith(truncated_str)
