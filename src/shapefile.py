@@ -353,48 +353,51 @@ def _truncate_utf8_str_encoding(
     )
 
 
+def _decoded_code_points_and_bytes(
+    pad_byte_strs: Iterable[bytes],
+    bom: bytes,
+    enc: str,
+) -> dict[str, bytes]:
+    retval = {}
+    for pad_bytes in pad_byte_strs:
+        try:
+            s: str = (bom + pad_bytes).decode(enc)
+        except UnicodeDecodeError:
+            continue
+        retval[s] = pad_bytes
+    return retval
+
+
 @functools.cache
 def _BOM_and_dbf_decoded_pad_bytes(
     pad_byte: Literal[b" ", b"\x00"],
-    encoding: str = "utf8",
+    enc: str = "utf8",
 ) -> tuple[bytes, dict[str, bytes], dict[str, bytes], dict[str, bytes]]:
 
-    BOM = "".encode(encoding)
+    BOM = "".encode(enc)
 
     N: int  # code-unit size in bytes (possible length of
     #        byte strings, that a single code point could encode to)
-    if encoding.lower().replace("_", "").startswith("utf32"):
+    if enc.lower().replace("_", "").startswith("utf32"):
         N = 4
-    elif encoding.lower().replace("_", "").startswith("utf16"):
+    elif enc.lower().replace("_", "").startswith("utf16"):
         # Null bytes and ascii spaces don't encode to Surrogate-pairs
         N = 2
     else:
         # Both Ascii and UTF-8 handled here (UTF-8 is backward compatible with ascii)
         N = 1
 
-    def decoded_code_points_and_bytes(
-        pad_byte_strs: Iterable[bytes],
-    ) -> dict[str, bytes]:
-        retval = {}
-        for pad_bytes in pad_byte_strs:
-            try:
-                s: str = (BOM + pad_bytes).decode(encoding)
-            except UnicodeDecodeError:
-                continue
-            retval[s] = pad_bytes
-        return retval
-
     # Max code unit size under UTF-8, UTF-16, and UTF-32 is 4 bytes.
     if pad_byte == b"\x00":
         # Just checking the field, in which ascii spaces are technically valid
         # even though PyShp historically has converted them to underscores
-        return BOM, {}, decoded_code_points_and_bytes([b"\x00" * N]), {}
-    else:
-        pad_byte_strs = [b" " * i + b"\x00" * (N - i) for i in range(N + 1)]
+        return BOM, {}, _decoded_code_points_and_bytes([b"\x00" * N], BOM, enc), {}
 
-    all_ascii_spaces = decoded_code_points_and_bytes([b" "])
-    mixed = decoded_code_points_and_bytes(pad_byte_strs)
-    all_null_bytes = decoded_code_points_and_bytes([b"\x00"])
+    pad_byte_strs = [b" " * i + b"\x00" * (N - i) for i in range(1, N)]
+
+    all_ascii_spaces = _decoded_code_points_and_bytes([b" "], BOM, enc)
+    mixed = _decoded_code_points_and_bytes(pad_byte_strs, BOM, enc)
+    all_null_bytes = _decoded_code_points_and_bytes([b"\x00"], BOM, enc)
 
     return BOM, all_ascii_spaces, mixed, all_null_bytes
 
@@ -461,8 +464,6 @@ def _encode_dbf_string(
         nonlocal trimmed, already_warned
 
         for suffix, pad_bytes in decoded_pad_bytes.items():
-            if not suffix:
-                continue
             if len(suffix) >= 2:
                 raise ValueError(
                     f"Multiple code points: {suffix} encoded to: {pad_bytes!r} under {encoding=}"
