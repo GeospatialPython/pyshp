@@ -2439,5 +2439,5 @@ def test_strict_ShxWriter_wont_write_corrupt_short_file() -> None:
 
     with pytest.raises(shapefile.ShapefileException):
         w = shapefile.ShxWriter(shx=stream, shp_writer=shp_writer, strict=True)
-        w._shx_record(100, (8 + 4 + 4 * 8) // 2)  # PointZ
+        w._shx_record(100, (8 + 4 + 4 * 8) // 2)  # Content length of a PointZ
         w.close()

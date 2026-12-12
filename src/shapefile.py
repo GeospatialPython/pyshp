@@ -314,13 +314,15 @@ class Decoder(Protocol):
     ) -> str: ...
 
 
-def _truncate_utf8_str(
+def _truncate_utf8_str_encoding(
     s: str,
     encoded: bytes,
     size: int,
     encodingErrors: str = "strict",
 ) -> tuple[bytes, str]:
-    """Exploits the fact that only UTF-8 continuation
+    """Truncates the utf8 encoding, encoded
+    of a string s to size bytes.
+    Exploits the fact that only UTF-8 continuation
     bytes match 0b10xxxxxx, so we can find the split
     much faster.
     """
@@ -5033,7 +5035,7 @@ class DbfWriter(_WriterBase):
                         encoded = encoded[:size]
                         trimmed = str_val[:size]
                     elif self._is_utf8:
-                        encoded, trimmed = _truncate_utf8_str(
+                        encoded, trimmed = _truncate_utf8_str_encoding(
                             str_val, encoded, size, self.encodingErrors
                         )
 

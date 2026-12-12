@@ -1272,3 +1272,29 @@ def test_shapefile_writer_reader_iterShapeRecords_with_deleted_records(
         _assert_actual_matches_expected_records(
             actual_records, expected_records, written_fields
         )
+
+
+@composite
+def string_and_length_to_truncate_encoding_to(
+    draw: Any,
+    encoding: str = "utf8",
+    min_size: int = 0,
+    max_size: int = 70,
+) -> tuple[str, int]:
+    s = draw(
+        text(alphabet=characters(codec="utf8"), min_size=min_size, max_size=max_size)
+    )
+    i = draw(integers(min_value=0, max_value=len(s)))
+    return s, i
+
+
+@pytest.mark.hypothesis
+@pytest.mark.hypothesis_dbf
+@given(s_and_size=string_and_length_to_truncate_encoding_to())
+def test_truncate_utf8_str_encoding(s_and_size: tuple[str, int]) -> None:
+    s, size = s_and_size
+    encoded = s.encode("utf8")
+    truncated_bytes, truncated_str = shp._truncate_utf8_str_encoding(s, encoded, size)
+    assert len(truncated_bytes) == size
+    assert encoded.startswith(truncated_bytes)
+    assert s.startswith(truncated_str)
