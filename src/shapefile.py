@@ -358,16 +358,14 @@ def _BOM_and_dbf_decoded_pad_bytes(
     pad_byte: Literal[b" ", b"\x00"],
     encoding: str = "utf8",
 ) -> tuple[bytes, dict[str, bytes], dict[str, bytes], dict[str, bytes]]:
-    try:
-        BOM = "".encode(encoding)
-    except UnicodeEncodeError:
-        BOM = b""
+
+    BOM = "".encode(encoding)
 
     N: int  # code-unit size in bytes (possible length of
     #        byte strings, that a single code point could encode to)
-    if encoding.lower().startswith("utf32"):
+    if encoding.lower().replace("_", "").startswith("utf32"):
         N = 4
-    elif encoding.lower().startswith("utf16"):
+    elif encoding.lower().replace("_", "").startswith("utf16"):
         # Null bytes and ascii spaces don't encode to Surrogate-pairs
         N = 2
     else:
