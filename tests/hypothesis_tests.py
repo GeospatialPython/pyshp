@@ -1180,7 +1180,7 @@ def codes_codecs_fields_shapes_and_records(
 @pytest.mark.hypothesis_dbf
 @settings(suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large])
 @given(codes_codecs_fields_shapes_and_records=codes_codecs_fields_shapes_and_records())
-def test_shapefile_reader_writer_roundtrip(
+def test_shapefile_writer_reader_iterShapeRecords(
     codes_codecs_fields_shapes_and_records: tuple[
         int, str, list[FieldsKwargs], list[ShapeT], list[Rec], list[bool]
     ],
@@ -1196,54 +1196,8 @@ def test_shapefile_reader_writer_roundtrip(
     }
     w = shp.Writer(shapeType=code_ex, encoding=encoding, strict=True, **streams)  # type: ignore[arg-type]
 
-    expected_shapes = []
-
-    written_fields, written_records = _write_fields_and_records_to_strict(
-        w.dbf_writer, fields, records, del_flags, use_del_flags=True
-    )
-
-    if not written_fields or written_records is None:
-        try:
-            w.close()
-        except shp.dbfFileException:
-            pass
-        return
-
-    for shape, del_flag, written_record in zip(shapes, del_flags, written_records):
-        w.shape(shape)
-        expected_shapes.append(shape)
-
-    w.close()
-
-    with (
-        _get_fields_r_context(encoding),
-        shp.Reader(encoding=encoding, strict=True, **streams) as r,  # type: ignore[arg-type]
-    ):
-        _assert_reader_matches_expected_fields(r, written_fields, True)
-        _assert_reader_matches_expected_records(r, written_fields, written_records)
-        _assert_reader_matches_expected_shapes(r, code_ex, expected_shapes)
-
-
-@pytest.mark.hypothesis
-@pytest.mark.hypothesis_dbf
-@settings(suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large])
-@given(codes_codecs_fields_shapes_and_records=codes_codecs_fields_shapes_and_records())
-def test_shapefile_writer_reader_iterShapeRecords_with_deleted_records(
-    codes_codecs_fields_shapes_and_records: tuple[
-        int, str, list[FieldsKwargs], list[ShapeT], list[Rec], list[bool]
-    ],
-) -> None:
-
-    code_ex, encoding, fields, shapes, records, del_flags = (
-        codes_codecs_fields_shapes_and_records
-    )
-    streams = {
-        "shp": io.BytesIO(),
-        "shx": io.BytesIO(),
-        "dbf": io.BytesIO(),
-    }
-    w = shp.Writer(shapeType=code_ex, encoding=encoding, strict=True, **streams)  # type: ignore[arg-type]
-
+    written_shapes = []
+    # expected = excluding shapes whose record's del_flag is marked
     expected_shapes = []
     expected_records = []
 
@@ -1263,7 +1217,8 @@ def test_shapefile_writer_reader_iterShapeRecords_with_deleted_records(
         return
 
     for shape, (del_flag, written_record) in zip(shapes, written_records):
-        w.shape(shape)
+        w.shape(shape)  # Always write the shape, so we can test if they're skipped
+        written_shapes.append(shape)
         if not del_flag:
             expected_shapes.append(shape)
             expected_records.append((del_flag, written_record))
@@ -1275,7 +1230,9 @@ def test_shapefile_writer_reader_iterShapeRecords_with_deleted_records(
         shp.Reader(encoding=encoding, strict=True, **streams) as r,  # type: ignore[arg-type]
     ):
         _assert_reader_matches_expected_fields(r, written_fields, True)
-        assert r.shapeType == code_ex
+
+        _assert_reader_matches_expected_records(r, written_fields, written_records)
+        _assert_reader_matches_expected_shapes(r, code_ex, written_shapes)
 
         actual_shapes = []
         actual_records = []
