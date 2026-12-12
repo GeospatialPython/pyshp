@@ -331,7 +331,7 @@ def _truncate_utf8_str_encoding(
 
     # Iterate over i, the index of the next byte after
     # the candidate remaining byte string
-    for i in reversed(range(size)):
+    for i in reversed(range(size + 1)):
         first_byte_to_drop: int = encoded[i]
 
         # If first two bits == 10, it's a continuation byte.

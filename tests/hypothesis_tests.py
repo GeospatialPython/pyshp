@@ -1295,6 +1295,6 @@ def test_truncate_utf8_str_encoding(s_and_size: tuple[str, int]) -> None:
     s, size = s_and_size
     encoded = s.encode("utf8")
     truncated_bytes, truncated_str = shp._truncate_utf8_str_encoding(s, encoded, size)
-    assert len(truncated_bytes) == size
+    assert len(truncated_bytes) <= size
     assert encoded.startswith(truncated_bytes)
     assert s.startswith(truncated_str)

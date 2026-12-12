@@ -109,6 +109,8 @@ See also the Older version Changes section below
 ### Testing
  - Treat warnings as exceptions in all tests except network tests.
  - Added Coverage to CI.
+### Fixes
+ - Fix off by one bug in _truncate_utf8_str_encoding
 
 ## 3.1.14
 ### Feature
