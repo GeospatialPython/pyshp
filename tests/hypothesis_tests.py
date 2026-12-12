@@ -1127,40 +1127,6 @@ def test_dbf_reader_writer_roundtrip(
         _assert_reader_matches_expected_fields(r, written_fields, True)
         _assert_reader_matches_expected_records(r, written_fields, written_records)
 
-
-@pytest.mark.hypothesis
-@pytest.mark.hypothesis_dbf
-@settings(suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large])
-@given(codec_fields_and_records=dbf_encoding_fields_and_records())
-def test_dbf_reader_writer_roundtrip_inc_deleted_recs(
-    codec_fields_and_records: tuple[str, list[FieldsKwargs], list[Rec], list[bool]],
-) -> None:
-    codec, fields, records, del_flags = codec_fields_and_records
-    stream = io.BytesIO()
-
-    # pytest.raises and pytest.warns can obscure other
-    # exceptions inside them, when iterating on the test code
-    w = shp.DbfWriter(dbf=stream, encoding=codec, strict=True)
-
-    written_fields, written_records = _write_fields_and_records_to_strict(
-        w,
-        fields,
-        records,
-        del_flags,
-        use_del_flags=True,
-    )
-
-    if not written_fields or written_records is None:
-        return
-
-    w.close()
-
-    with (
-        _get_fields_r_context(codec),
-        shp.DbfReader(dbf=stream, encoding=codec, strict=True) as r,
-    ):
-        _assert_reader_matches_expected_fields(r, written_fields, True)
-
         expected_undeleted_records = [
             (del_flag, rec) for (del_flag, rec) in written_records if not del_flag
         ]

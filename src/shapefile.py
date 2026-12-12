@@ -18,7 +18,6 @@ import logging
 import os
 import sys
 import tempfile
-import time
 import warnings
 import zipfile
 from collections.abc import (
@@ -4765,6 +4764,8 @@ class DbfWriter(_WriterBase):
         max_num_fields: int = 2046,
         strict: bool = False,
         # Keep kwargs even though unused, to preserve PyShp 2.4 API
+        version: int = 3,
+        last_updated: date | None = None,
         **kwargs: Any,
     ):
         super().__init__(file=dbf)
@@ -4773,6 +4774,8 @@ class DbfWriter(_WriterBase):
         self.encodingErrors = encodingErrors
         self.max_num_fields = max_num_fields
         self.strict = strict
+        self.version = version
+        self.last_updated = last_updated
 
         self.fields: list[Field] = []
         self.recNum = 0
@@ -4829,9 +4832,11 @@ class DbfWriter(_WriterBase):
         """Writes the dbf header and field descriptors."""
         f = self.file
         f.seek(0)
-        version = 3
-        year, month, day = time.localtime()[:3]
+        if self.last_updated is None:
+            self.last_updated = date.today()
+        year = self.last_updated.year
         year -= 1900
+
         # Ensure has at least one field
         if not self.fields:
             raise dbfFileException(
@@ -4841,10 +4846,10 @@ class DbfWriter(_WriterBase):
 
         header = pack(
             "<BBBBLHH20x",
-            version,
+            self.version,
             year,
-            month,
-            day,
+            self.last_updated.month,
+            self.last_updated.day,
             numRecs,
             self._header_length,
             self._record_length,
