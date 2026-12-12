@@ -1,6 +1,7 @@
 VERSION 3.1.15.dev
 2026-12-12
-	* Fix off by one bug in _truncate_utf8_str_encoding
+	* Fix off by one bug in _truncate_utf8_str_encoding.
+	* Allow fields to be empty in Writer and DbfWriter if require_fields=False.
 2026-12-11
 	* Dates (in attribute records) can now be specified as tuples (of three integers).
 	* Readers and Writers now preserve their types when used as context managers (@chainyo).

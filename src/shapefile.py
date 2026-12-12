@@ -4773,6 +4773,7 @@ class DbfWriter(_WriterBase):
         # Keep kwargs even though unused, to preserve PyShp 2.4 API
         version: int = 3,
         last_updated: date | None = None,
+        require_fields: bool = True,
         **kwargs: Any,
     ):
         super().__init__(file=dbf)
@@ -4783,6 +4784,7 @@ class DbfWriter(_WriterBase):
         self.strict = strict
         self.version = version
         self.last_updated = last_updated
+        self.require_fields = require_fields
 
         self.fields: list[Field] = []
         self.recNum = 0
@@ -4845,9 +4847,10 @@ class DbfWriter(_WriterBase):
         year -= 1900
 
         # Ensure has at least one field
-        if not self.fields:
+        if self.require_fields and not self.fields:
             raise dbfFileException(
-                "Shapefile dbf file must contain at least one field."
+                "Shapefile dbf file must contain at least one data field "
+                f"(require_fields: {self.require_fields}, fields: {self.fields})"
             )
         numRecs = self.recNum
 
@@ -5439,6 +5442,7 @@ class Writer(_HasExitStack):
         shp: str | PathLike[Any] | WriteSeekableBinStream | None = None,
         shx: str | PathLike[Any] | WriteSeekableBinStream | None = None,
         dbf: str | PathLike[Any] | WriteSeekableBinStream | None = None,
+        require_fields: bool = True,
         # Keep kwargs even though unused, to preserve PyShp 2.4 API
         **kwargs: Any,
     ) -> None:
@@ -5455,9 +5459,9 @@ class Writer(_HasExitStack):
         # User settable - see ### Geometry and Record Balancing in README.md
         self.autoBalance = autoBalance
 
-        self._shp: str | PathLike[Any] | WriteSeekableBinStream | None = shp
-        self._shx: str | PathLike[Any] | WriteSeekableBinStream | None = shx
-        self._dbf: str | PathLike[Any] | WriteSeekableBinStream | None = dbf
+        self._shp = shp
+        self._shx = shx
+        self._dbf = dbf
         self._shp_writer: ShpWriter | None = None
         self._shx_writer: ShxWriter | None = None
         self._dbf_writer: DbfWriter | None = None
@@ -5493,6 +5497,7 @@ class Writer(_HasExitStack):
                 encoding=encoding,
                 encodingErrors=encodingErrors,
                 strict=strict,
+                require_fields=require_fields,
             )
             self.exit_stack.enter_context(self._dbf_writer)
 
