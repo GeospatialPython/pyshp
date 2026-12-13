@@ -239,15 +239,6 @@ class ReadableBinStream(Protocol):
 
 
 @runtime_checkable
-class WriteSeekableBinStream(Protocol):
-    def write(self, b: bytes) -> int: ...
-    def seek(self, offset: int, whence: int = 0) -> int: ...
-    def tell(self) -> int: ...
-    @property
-    def closed(self) -> bool: ...
-
-
-@runtime_checkable
 class ReadSeekableBinStream(Protocol):
     def seek(self, offset: int, whence: int = 0) -> int: ...
     def tell(self) -> int: ...
@@ -256,16 +247,19 @@ class ReadSeekableBinStream(Protocol):
     def closed(self) -> bool: ...
 
 
+@runtime_checkable
 class ReadWriteSeekableBinStream(Protocol):
+    def read(self, size: int = -1) -> bytes: ...
     def write(self, b: bytes) -> int: ...
     def seek(self, offset: int, whence: int = 0) -> int: ...
     def tell(self) -> int: ...
-    def read(self, size: int = -1) -> bytes: ...
+    @property
+    def closed(self) -> bool: ...
 
 
 # File name, file object or anything with a read() method that returns bytes.
 BinaryFileT = str | PathLike[Any] | IO[bytes]
-BinaryFileStreamT = IO[bytes] | io.BytesIO | WriteSeekableBinStream
+BinaryFileStreamT = IO[bytes] | io.BytesIO | ReadWriteSeekableBinStream
 
 FieldTypeT = Literal["C", "D", "F", "L", "M", "N"]
 
@@ -2942,29 +2936,43 @@ class _HasExitStack:
         self.exit_stack.close()
 
 
-FileObjT = TypeVar("FileObjT", bound=ReadSeekableBinStream | WriteSeekableBinStream)
+FileObjT = TypeVar("FileObjT", bound=ReadSeekableBinStream | ReadWriteSeekableBinStream)
 
 
-@dataclass(frozen=True)
-class _ReadableFileCtx:
+class _FileCtx(Protocol):
     ext: Literal[".shp", ".shx", ".dbf"]
-    mode: Literal["rb"] = "rb"
-    ExceptionClass: type[ShapefileException] = ShapefileException
+
+    @property
+    def FileObj(
+        self,
+    ) -> type[ReadSeekableBinStream] | type[ReadWriteSeekableBinStream]: ...
+    @property
+    def mode(self) -> Literal["rb", "r+b"]: ...
+    @property
+    def ExceptionClass(self) -> type[ShapefileException]:
+        return ShapefileException
+
+
+@dataclass
+class _ReadableFileCtx(_FileCtx):
+    ext: Literal[".shp", ".shx", ".dbf"]
     FileObj = ReadSeekableBinStream
-
-
-@dataclass(frozen=True)
-class _WriteableFileCtx:
-    ext: Literal[".shp", ".shx", ".dbf"]
-    mode: Literal["w+b"] = "w+b"
+    mode: Literal["rb", "r+b"] = "rb"
     ExceptionClass: type[ShapefileException] = ShapefileException
-    FileObj = WriteSeekableBinStream
+
+
+@dataclass
+class _ReadWriteableFileCtx(_FileCtx):
+    ext: Literal[".shp", ".shx", ".dbf"]
+    FileObj = ReadWriteSeekableBinStream
+    mode: Literal["rb", "r+b"] = "r+b"
+    ExceptionClass: type[ShapefileException] = ShapefileException
 
 
 def _ensure_file_obj(
     file: str | os.PathLike[Any] | FileObjT,
     exit_stack: ExitStack,
-    ctx: _ReadableFileCtx | _WriteableFileCtx,
+    ctx: _FileCtx,
 ) -> FileObjT:
 
     if isinstance(file, (str, os.PathLike)):
@@ -2973,6 +2981,11 @@ def _ensure_file_obj(
         parent = path.parent
         if parent:
             parent.mkdir(exist_ok=True, parents=True)
+
+        # Avoid error when opening a non-existent file in "r+b" mode.
+        if ctx.mode == "r+b" and not path.exists():
+            path.touch()
+
         fp = path.open(ctx.mode)
 
         # Only push files created here to the exit stack.
@@ -3006,14 +3019,17 @@ def _ensure_file_obj(
 # so normal (naive) isinstance checks of tempfile.NamedTemporaryFiles
 # against @runtime_checkable Protocols are not possible.
 ReadSeekableBinStream.register(tempfile._TemporaryFileWrapper)
-WriteSeekableBinStream.register(tempfile._TemporaryFileWrapper)
+ReadWriteSeekableBinStream.register(tempfile._TemporaryFileWrapper)
 
 
 def _ensure_readable_file_obj(
-    file: str | os.PathLike[Any] | ReadSeekableBinStream,
+    file: str | os.PathLike[Any] | FileObjT,
     exit_stack: ExitStack,
-    ctx: _ReadableFileCtx,
-) -> tuple[ReadSeekableBinStream, int]:
+    ctx: _FileCtx,
+) -> tuple[FileObjT, int]:
+
+    if ctx.ext is None:
+        raise ValueError("_Context object needed")
 
     file_obj = _ensure_file_obj(file, exit_stack, ctx)
     file_obj.seek(0, 2)  # offset=0, whence = 2 => EOF
@@ -3025,8 +3041,8 @@ def _ensure_readable_file_obj(
 def _check_file_length(
     declared_file_length_B: int,
     actual_file_size_B: int,
-    file: ReadSeekableBinStream | WriteSeekableBinStream,
-    ctx: _ReadableFileCtx | _WriteableFileCtx,
+    file: FileObjT,
+    ctx: _FileCtx,
     strict: bool = False,
 ) -> None:
     if declared_file_length_B == actual_file_size_B:
@@ -3071,9 +3087,10 @@ class DbfReader(_HasExitStack):
         strict: bool = False,
     ):
         super().__init__()
-
         self.file, self.file_size_B = _ensure_readable_file_obj(
-            dbf, self.exit_stack, self._ctx
+            file=dbf,
+            exit_stack=self.exit_stack,
+            ctx=self._ctx,
         )
 
         self.encoding = encoding
@@ -3588,7 +3605,9 @@ class ShxReader(_HasExitStack):
     ):
         super().__init__()
         self.file, self.file_size_B = _ensure_readable_file_obj(
-            shx, self.exit_stack, self._ctx
+            file=shx,
+            exit_stack=self.exit_stack,
+            ctx=self._ctx,
         )
         self.numShapes: int
         self._shape_lengths_B: list[int]
@@ -3687,7 +3706,9 @@ class ShpReader(_HasExitStack):
     ):
         super().__init__()
         self.file, self.file_size_B = _ensure_readable_file_obj(
-            shp, self.exit_stack, self._ctx
+            file=shp,
+            exit_stack=self.exit_stack,
+            ctx=self._ctx,
         )
         self.strict = strict
         self.shapeType: int
@@ -4712,14 +4733,14 @@ class Reader(_HasExitStack):
                 yield ShapeRecord(shape=shape, record=record)
 
 
-def _is_file_obj_open(f: WriteSeekableBinStream | str | None) -> bool:
+def _is_file_obj_open(f: ReadWriteSeekableBinStream | str | None) -> bool:
     if not f:
         return False
     # If it doesn't declare itself closed, assume it's open.
     return not getattr(f, "closed", False)
 
 
-def _try_to_flush_file_obj(f: WriteSeekableBinStream | str | None) -> None:
+def _try_to_flush_file_obj(f: ReadWriteSeekableBinStream | str | None) -> None:
     if not f or not hasattr(f, "flush"):
         return
     if getattr(f, "closed", False):
@@ -4731,11 +4752,21 @@ def _try_to_flush_file_obj(f: WriteSeekableBinStream | str | None) -> None:
 
 
 class _WriterBase(_HasExitStack):
-    _ctx = _WriteableFileCtx(ext=".shp")
+    _ctx = _ReadWriteableFileCtx(ext=".shp", ExceptionClass=ShapefileException)
 
-    def __init__(self, file: str | PathLike[Any] | WriteSeekableBinStream):
+    def __init__(
+        self,
+        file: str | PathLike[Any] | ReadWriteSeekableBinStream,
+        ctx: _ReadWriteableFileCtx,
+    ):
         super().__init__()
-        self.file = _ensure_file_obj(file, self.exit_stack, self._ctx)
+        self.file = _ensure_file_obj(
+            file=file,
+            exit_stack=self.exit_stack,
+            ctx=self._ctx,
+        )
+        self.file.seek(0, 2)  # offset=0, whence = 2 => EOF
+        self.file_size_B = self.file.tell()
 
     def is_open(self) -> bool:
         return bool(self.file and _is_file_obj_open(self.file))
@@ -4753,11 +4784,11 @@ class _WriterBase(_HasExitStack):
 class DbfWriter(_WriterBase):
     """Writes .dbf files (dBASE database files), in particular those of Shapefiles."""
 
-    _ctx = _WriteableFileCtx(ext=".dbf", ExceptionClass=dbfFileException)
+    _ctx = _ReadWriteableFileCtx(ext=".dbf", ExceptionClass=dbfFileException)
 
     def __init__(
         self,
-        dbf: str | PathLike[Any] | WriteSeekableBinStream,
+        dbf: str | PathLike[Any] | ReadWriteSeekableBinStream,
         *,
         encoding: str = "utf-8",
         encodingErrors: str = "strict",
@@ -4769,7 +4800,10 @@ class DbfWriter(_WriterBase):
         require_fields: bool = True,
         **kwargs: Any,
     ):
-        super().__init__(file=dbf)
+        super().__init__(
+            file=dbf,
+            ctx=self._ctx,
+        )
 
         self.encoding = encoding
         self.encodingErrors = encodingErrors
@@ -5129,14 +5163,14 @@ class _ShpWriterInfo(Protocol):
     def mbox(self) -> MBox | None: ...
 
 
-def _reserve_bytes_for_shp_or_shx_header(file: WriteSeekableBinStream) -> None:
+def _reserve_bytes_for_shp_or_shx_header(file: ReadWriteSeekableBinStream) -> None:
     # Write 100 bytes of
     file.seek(0)
     file.write(b"9" * 100)
 
 
 def _shp_or_shx_header(
-    f: WriteSeekableBinStream,
+    f: ReadWriteSeekableBinStream,
     shp_info: _ShpWriterInfo,
     file_size_B: int,
 ) -> None:
@@ -5189,20 +5223,27 @@ def _shp_or_shx_header(
 
 class ShpWriter(_WriterBase):
     ext = ".shp"
-    _ctx = _WriteableFileCtx(ext=".shp")
+    _ctx = _ReadWriteableFileCtx(ext=".shp")
 
     def __init__(
         self,
-        shp: str | PathLike[Any] | WriteSeekableBinStream,
+        shp: str | PathLike[Any] | ReadWriteSeekableBinStream,
         shapeType: int | None = None,
         strict: bool = False,
+        *,
+        _num_shapes: int | None = None,
     ):
-        super().__init__(file=shp)
+        super().__init__(
+            file=shp,
+            ctx=self._ctx,
+        )
+        self.strict = strict
         _reserve_bytes_for_shp_or_shx_header(self.file)
         self.shapeType: int | None = shapeType
-        self.strict = strict
         # Geometry record offsets and lengths for writing shx file.
-        self.shpNum: int = 0
+        if _num_shapes is None:
+            _num_shapes = 0
+        self.shpNum = _num_shapes
         self._bbox: BBox | None = None
         self._zbox: ZBox | None = None
         self._mbox: MBox | None = None
@@ -5381,15 +5422,18 @@ class ShpWriter(_WriterBase):
 
 class ShxWriter(_WriterBase):
     ext = ".shx"
-    _ctx = _WriteableFileCtx(ext=".shx")
+    _ctx = _ReadWriteableFileCtx(ext=".shx")
 
     def __init__(
         self,
-        shx: str | PathLike[Any] | WriteSeekableBinStream,
+        shx: str | PathLike[Any] | ReadWriteSeekableBinStream,
         shp_writer: _ShpWriterInfo,
         strict: bool = True,
     ):
-        super().__init__(file=shx)
+        super().__init__(
+            file=shx,
+            ctx=self._ctx,
+        )
         _reserve_bytes_for_shp_or_shx_header(self.file)
         self.shp_writer = shp_writer
         self.strict = strict
@@ -5440,9 +5484,9 @@ class Writer(_HasExitStack):
         encoding: str = "utf-8",
         encodingErrors: str = "strict",
         strict: bool = False,
-        shp: str | PathLike[Any] | WriteSeekableBinStream | None = None,
-        shx: str | PathLike[Any] | WriteSeekableBinStream | None = None,
-        dbf: str | PathLike[Any] | WriteSeekableBinStream | None = None,
+        shp: str | PathLike[Any] | ReadWriteSeekableBinStream | None = None,
+        shx: str | PathLike[Any] | ReadWriteSeekableBinStream | None = None,
+        dbf: str | PathLike[Any] | ReadWriteSeekableBinStream | None = None,
         require_fields: bool = True,
         dbf_version: int = 3,
         dbf_last_updated: date | None = None,
@@ -5484,7 +5528,11 @@ class Writer(_HasExitStack):
                 "Either the target filepath, or any of shp, shx, or dbf must be set to create a shapefile."
             )
         if self._shp:
-            self._shp_writer = ShpWriter(shp=self._shp, shapeType=shapeType)
+            self._shp_writer = ShpWriter(
+                shp=self._shp,
+                shapeType=shapeType,
+                strict=strict,
+            )
             self.exit_stack.enter_context(self._shp_writer)
         if self._shx:
             if self._shp_writer is None:
@@ -5492,7 +5540,10 @@ class Writer(_HasExitStack):
                     "a .shp file object is required to for a .shx file object "
                     ", to have shapes to actually create indices for. "
                 )
-            self._shx_writer = ShxWriter(shx=self._shx, shp_writer=self._shp_writer)
+            self._shx_writer = ShxWriter(
+                shx=self._shx,
+                shp_writer=self._shp_writer,
+            )
             self.exit_stack.enter_context(self._shx_writer)
         if self._dbf:
             self._dbf_writer = DbfWriter(
@@ -5531,15 +5582,15 @@ class Writer(_HasExitStack):
         return self._dbf_writer
 
     @property
-    def shp(self) -> WriteSeekableBinStream:
+    def shp(self) -> ReadWriteSeekableBinStream:
         return self.shp_writer.file
 
     @property
-    def shx(self) -> WriteSeekableBinStream:
+    def shx(self) -> ReadWriteSeekableBinStream:
         return self.shx_writer.file
 
     @property
-    def dbf(self) -> WriteSeekableBinStream:
+    def dbf(self) -> ReadWriteSeekableBinStream:
         return self.dbf_writer.file
 
     @property

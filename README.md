@@ -670,7 +670,7 @@ Text fields are created using the 'C' type, and the third 'size' argument can be
 length of text values to save space:
 
 
-	>>> w = shapefile.Writer('tests/shapefiles/test/dtype')
+	>>> w = shapefile.Writer('tests/shapefiles/test/test_fields')
 	>>> w.field('TEXT', 'C')
 	>>> w.field('SHORT_TEXT', 'C', size=5)
 	>>> w.field('LONG_TEXT', 'C', size=250)
@@ -678,7 +678,7 @@ length of text values to save space:
 	>>> w.record('Hello', 'World', 'World'*50)
 	>>> w.close()
 
-	>>> r = shapefile.Reader('tests/shapefiles/test/dtype')
+	>>> r = shapefile.Reader('tests/shapefiles/test/test_fields')
 	>>> assert r.record(0) == ['Hello', 'World', 'World'*50]
 	>>> r.close()
 
@@ -688,7 +688,7 @@ Field length or decimal have no impact on this type:
 
 
 	>>> from datetime import date
-	>>> w = shapefile.Writer('tests/shapefiles/test/dtype')
+	>>> w = shapefile.Writer('tests/shapefiles/test/date_field')
 	>>> w.field('DATE', 'D')
 	>>> w.null()
 	>>> w.null()
@@ -700,7 +700,7 @@ Field length or decimal have no impact on this type:
 	>>> w.record(None)
 	>>> w.close()
 
-	>>> r = shapefile.Reader('tests/shapefiles/test/dtype')
+	>>> r = shapefile.Reader('tests/shapefiles/test/date_field')
 	>>> assert r.record(0) == [date(1898,1,30)]
 	>>> assert r.record(1) == [date(1998,1,30)]
 	>>> assert r.record(2) == [date(1998,1,30)]
@@ -714,7 +714,7 @@ To store very large numbers you must increase the field length size to the total
 (including comma and minus).
 
 
-	>>> w = shapefile.Writer('tests/shapefiles/test/dtype')
+	>>> w = shapefile.Writer('tests/shapefiles/test/numeric_fields')
 	>>> w.field('INT', 'N')
 	>>> w.field('LOWPREC', 'N', decimal=2)
 	>>> w.field('MEDPREC', 'N', decimal=10)
@@ -728,7 +728,7 @@ To store very large numbers you must increase the field length size to the total
 	>>> w.record(None, None, None, None, None, None)
 	>>> w.close()
 
-	>>> r = shapefile.Reader('tests/shapefiles/test/dtype')
+	>>> r = shapefile.Reader('tests/shapefiles/test/numeric_fields')
 	>>> assert r.record(0) == [1, 1.32, 1.3217328, -3.2302e-25, 1.3217328, 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000]
 	>>> assert r.record(1) == [None, None, None, None, None, None]
 	>>> r.close()
@@ -739,7 +739,7 @@ This field can take True or False values, or 1 (True) or 0 (False).
 None is interpreted as missing.
 
 
-	>>> w = shapefile.Writer('tests/shapefiles/test/dtype')
+	>>> w = shapefile.Writer('tests/shapefiles/test/bool_fields')
 	>>> w.field('BOOLEAN', 'L')
 	>>> w.null()
 	>>> w.null()
@@ -755,7 +755,7 @@ None is interpreted as missing.
 	>>> w.record("Nonsense")
 	>>> w.close()
 
-	>>> r = shapefile.Reader('tests/shapefiles/test/dtype')
+	>>> r = shapefile.Reader('tests/shapefiles/test/bool_fields')
 	>>> r.record(0)
 	Record #0: [True]
 	>>> r.record(1)
@@ -773,7 +773,7 @@ None is interpreted as missing.
 You can also add attributes using keyword arguments where the keys are field names.
 
 
-	>>> w = shapefile.Writer('tests/shapefiles/test/dtype')
+	>>> w = shapefile.Writer('tests/shapefiles/test/rec_vals_from_kwargs')
 	>>> w.field('FIRST_FLD','C', 40)
 	>>> w.field('SECOND_FLD','C', 40)
 	>>> w.null()
