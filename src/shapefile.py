@@ -459,10 +459,7 @@ def _encode_dbf_string(
     )
     already_warned = False
 
-    def check_and_trim(decoded_pad_bytes: dict[str, bytes]) -> None:
-
-        nonlocal trimmed, already_warned
-
+    for decoded_pad_bytes in [all_last, mixed, all_first]:
         for suffix, pad_bytes in decoded_pad_bytes.items():
             if len(suffix) >= 2:
                 raise ValueError(
@@ -485,10 +482,6 @@ def _encode_dbf_string(
                     trimmed = trimmed.rstrip(suffix)
                 else:
                     trimmed = trimmed.removesuffix(suffix)
-
-    check_and_trim(all_last)
-    check_and_trim(mixed)
-    check_and_trim(all_first)
 
     if len(encoded) < size:
         padded = encoded.ljust(size, pad_byte)

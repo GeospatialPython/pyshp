@@ -2508,18 +2508,20 @@ def test_encode_dbf_string_long_str_encodes_to_pad_bytes() -> None:
 @pytest.mark.parametrize(
     "args",
     [
-        ("AB___C", 5, b" ", True, {}, {}, {"_": b" "}),
-        ("AB___C", 5, b" ", False, {}, {}, {"_": b" "}),
-        ("AB__-C", 5, b" ", False, {}, {"_": b" "}, {"-": b"\x00"}),
-        ("AB___C", 5, b" ", False, {}, {}, {"_": b" \x00"}),
+        ("AB___", 5, b" ", True, {}, {}, {"_": b" "}),
+        ("AB___", 5, b" ", False, {}, {}, {"_": b" "}),
+        ("AB__-", 5, b" ", False, {}, {"_": b" "}, {"-": b"\x00"}),
+        ("AB___", 5, b" ", False, {}, {}, {"_": b" \x00"}),
     ],
 )
 def test_encode_dbf_string_trimmed_endswith_suffix(args: Any) -> None:
     s, size, pad_byte, strict, first, mixed, last = args
     ctx = (
-        pytest.raises(shapefile.DbfStringDataLoss)
+        pytest.raises(shapefile.DbfStringDataLoss, match="Under the given encoding: ")
         if strict
-        else pytest.warns(shapefile.PossibleDataLoss)
+        else pytest.warns(
+            shapefile.PossibleDataLoss, match="Under the given encoding: "
+        )
     )
     with (
         patch(

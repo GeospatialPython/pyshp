@@ -141,10 +141,19 @@ jobs:
         run: |
           coverage combine .
           coverage report --show-missing
+          coverage html
           coverage json
+          ls -la
           export TOTAL=$(python -c "import json;print(json.load(open('coverage.json'))['totals']['percent_covered_display'])")
           echo "total=$TOTAL" >> $GITHUB_ENV
           echo "### Total coverage: ${TOTAL}%" >> $GITHUB_STEP_SUMMARY
+
+      - name: Upload html Coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-html-report
+          path: ./htmlcov
+          if-no-files-found: error
 
       # The OG: https://nedbatchelder.com/blog/202209/making_a_coverage_badge
 
