@@ -13,6 +13,7 @@ import struct
 from encodings.aliases import aliases
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 # third party deps
 import pytest
@@ -2148,52 +2149,6 @@ def test_write_multipatch(tmp_path: Path) -> None:
     w.close()
 
 
-def test_truncate_utf8_str_encoding_raises() -> None:
-    s = "🍌"
-    encoded = s.encode("utf8")  # Banana emoji utf8-encodes to 4 bytes
-    for size in range(1, 4):
-        with pytest.raises(ValueError):
-            shapefile._truncate_utf8_str_encoding(
-                s, encoded, size, allow_empty_str=False
-            )
-
-
-NON_BINARY_ENCODINGS = {
-    "zlib_codec",
-    "hex_codec",
-    "uu_codec",
-    "rot_13",
-    "base64_codec",
-    "bz2_codec",
-    "quopri_codec",
-}
-
-BINARY_ENCODINGS = set()
-for alias in aliases.values():
-    alias = alias.lower()
-    if alias in NON_BINARY_ENCODINGS:
-        continue
-    try:
-        codecs.lookup(alias)
-    except LookupError:
-        continue
-    BINARY_ENCODINGS.add(alias)
-
-
-@pytest.mark.parametrize("enc", BINARY_ENCODINGS)
-def test_BOM_and_dbf_decoded_pad_bytes(enc: str) -> None:
-    BOM, _spaces, _mixed, _nulls = shapefile._BOM_and_dbf_decoded_pad_bytes(b" ", enc)
-
-
-# The only two known encodings with BOMs (e.g. b'\xff\xfe' and b'\xff\xfe\x00\x00')
-@pytest.mark.parametrize("enc", ["utf_16", "utf_32"])
-def test_encode_dbf_string_edge_cases(enc: str) -> None:
-    with pytest.raises(ValueError):
-        # Attempt to truncate encoded ascii space to
-        # a shorter byte-string than enc's BOM
-        shapefile._encode_dbf_string(" ", size=1, pad_byte=b" ", encoding=enc)
-
-
 DATES = [
     datetime.date(*triple)
     for triple in [
@@ -2489,3 +2444,90 @@ def test_strict_ShxWriter_wont_write_corrupt_short_file() -> None:
         w = shapefile.ShxWriter(shx=stream, shp_writer=shp_writer, strict=True)
         w._shx_record(100, (8 + 4 + 4 * 8) // 2)  # Content length of a PointZ
         w.close()
+
+
+def test_truncate_utf8_str_encoding_raises() -> None:
+    s = "🍌"
+    encoded = s.encode("utf8")  # Banana emoji utf8-encodes to 4 bytes
+    for size in range(1, 4):
+        with pytest.raises(ValueError):
+            shapefile._truncate_utf8_str_encoding(
+                s, encoded, size, allow_empty_str=False
+            )
+
+
+NON_BINARY_ENCODINGS = {
+    "zlib_codec",
+    "hex_codec",
+    "uu_codec",
+    "rot_13",
+    "base64_codec",
+    "bz2_codec",
+    "quopri_codec",
+}
+
+BINARY_ENCODINGS = set()
+for alias in aliases.values():
+    alias = alias.lower()
+    if alias in NON_BINARY_ENCODINGS:
+        continue
+    try:
+        codecs.lookup(alias)
+    except LookupError:
+        continue
+    BINARY_ENCODINGS.add(alias)
+
+
+@pytest.mark.parametrize("enc", BINARY_ENCODINGS)
+def test_BOM_and_dbf_decoded_pad_bytes(enc: str) -> None:
+    BOM, _spaces, _mixed, _nulls = shapefile._BOM_and_dbf_decoded_pad_bytes(b" ", enc)
+
+
+# The only two known encodings with BOMs (e.g. b'\xff\xfe' and b'\xff\xfe\x00\x00')
+@pytest.mark.parametrize("enc", ["utf_16", "utf_32"])
+def test_encode_dbf_string_truncating_BOMs(enc: str) -> None:
+    with pytest.raises(ValueError):
+        # Attempt to truncate encoded ascii space to
+        # a shorter byte-string than enc's BOM
+        shapefile._encode_dbf_string(" ", size=1, pad_byte=b" ", encoding=enc)
+
+
+def test_encode_dbf_string_long_str_encodes_to_pad_bytes() -> None:
+    with (
+        patch(
+            "shapefile._BOM_and_dbf_decoded_pad_bytes",
+            side_effect=[(b"", {"abc": b" "}, {}, {})],
+        ),
+    ):
+        with pytest.raises(ValueError):  # Multiple code points encode to pad bytes
+            shapefile._encode_dbf_string(
+                "__abc", size=5, pad_byte=b" ", encoding="ascii"
+            )
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("AB___C", 5, b" ", True, {}, {}, {"_": b" "}),
+        ("AB___C", 5, b" ", False, {}, {}, {"_": b" "}),
+        ("AB__-C", 5, b" ", False, {}, {"_": b" "}, {"-": b"\x00"}),
+        ("AB___C", 5, b" ", False, {}, {}, {"_": b" \x00"}),
+    ],
+)
+def test_encode_dbf_string_trimmed_endswith_suffix(args: Any) -> None:
+    s, size, pad_byte, strict, first, mixed, last = args
+    ctx = (
+        pytest.raises(shapefile.DbfStringDataLoss)
+        if strict
+        else pytest.warns(shapefile.PossibleDataLoss)
+    )
+    with (
+        patch(
+            "shapefile._BOM_and_dbf_decoded_pad_bytes",
+            side_effect=[(b"", first, mixed, last)],
+        ),
+    ):
+        with ctx:
+            shapefile._encode_dbf_string(
+                s, size=size, pad_byte=pad_byte, encoding="ascii", strict=strict
+            )
