@@ -411,8 +411,8 @@ def _encode_dbf_string(
     encodingErrors: str = "strict",
     strict: bool = True,
 ) -> tuple[bytes, str]:
-    """Attempts to encoded s with the codec specified,
-    progressively truncating its code points until
+    """Attempts to encode s with the codec specified,
+    progressively truncating s's code points until
     the resulting bytes are less than size
     (e.g. the dbf field length or field name size == 10).
     If less, these bytes are then padded to length size.
@@ -471,7 +471,8 @@ def _encode_dbf_string(
                     f" the remaining text (field name or 'C' or 'M' field): {trimmed!r} "
                     f" ends with {suffix!r}, which "
                     f"encodes to the pad bytes: {pad_bytes!r}. "
-                    "The real end of the actual data may be earlier. "
+                    "These characters will not be readable by applications and file formats "
+                    "that discard trailing pad bytes (e.g. .dbf files and Shapefiles). "
                 )
                 if strict:
                     raise DbfStringDataLoss(msg)

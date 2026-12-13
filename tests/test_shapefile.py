@@ -2508,20 +2508,91 @@ def test_encode_dbf_string_long_str_encodes_to_pad_bytes() -> None:
 @pytest.mark.parametrize(
     "args",
     [
-        ("AB___", 5, b" ", True, {}, {}, {"_": b" "}),
-        ("AB___", 5, b" ", False, {}, {}, {"_": b" "}),
-        ("AB__-", 5, b" ", False, {}, {"_": b" "}, {"-": b"\x00"}),
-        ("AB___", 5, b" ", False, {}, {}, {"_": b" \x00"}),
+        (
+            "AB___",
+            5,
+            b" ",
+            None,
+            True,
+            {},
+            {},
+            {"_": b" "},
+            "Under the given encoding: ",
+        ),
+        (
+            "AB___",
+            5,
+            b" ",
+            None,
+            False,
+            {},
+            {},
+            {"_": b" "},
+            "Under the given encoding: ",
+        ),
+        (
+            "AB__-",
+            5,
+            b" ",
+            None,
+            False,
+            {},
+            {"_": b" "},
+            {"-": b"\x00"},
+            "Under the given encoding: ",
+        ),
+        (
+            "AB___",
+            5,
+            b" ",
+            None,
+            False,
+            {},
+            {},
+            {"_": b" \x00"},
+            "Under the given encoding: ",
+        ),
+        (
+            "ABCDE",
+            5,
+            b" ",
+            lambda b, encoding, encodingErrors: "notAB",
+            True,
+            {},
+            {},
+            {},
+            "Padded value: ",
+        ),
+        (
+            "ABCDE",
+            5,
+            b" ",
+            lambda b, encoding, encodingErrors: "notAB",
+            False,
+            {},
+            {},
+            {},
+            "Padded value: ",
+        ),
+        (
+            "AB___",
+            5,
+            b" ",
+            lambda b, encoding, encodingErrors: "notAB",
+            False,
+            {},
+            {},
+            {"_": b" "},
+            "",
+        ),
     ],
 )
 def test_encode_dbf_string_trimmed_endswith_suffix(args: Any) -> None:
-    s, size, pad_byte, strict, first, mixed, last = args
+    s, size, pad_byte, decode, strict, first, mixed, last, msg_prefix = args
     ctx = (
-        pytest.raises(shapefile.DbfStringDataLoss, match="Under the given encoding: ")
+        pytest.raises(shapefile.DbfStringDataLoss, match=msg_prefix)
         if strict
-        else pytest.warns(
-            shapefile.PossibleDataLoss, match="Under the given encoding: "
-        )
+        else pytest.warns(shapefile.PossibleDataLoss, match=msg_prefix)
     )
     with (
         patch(
@@ -2529,7 +2600,18 @@ def test_encode_dbf_string_trimmed_endswith_suffix(args: Any) -> None:
             side_effect=[(b"", first, mixed, last)],
         ),
     ):
-        with ctx:
+        with ctx as info:
             shapefile._encode_dbf_string(
-                s, size=size, pad_byte=pad_byte, encoding="ascii", strict=strict
+                s,
+                size=size,
+                pad_byte=pad_byte,
+                decode=decode,
+                encoding="ascii",
+                strict=strict,
             )
+            if not strict:
+                num_warnings = len(info)  # type: ignore[arg-type]
+                if decode is None or msg_prefix:
+                    assert num_warnings == 1
+                else:
+                    assert num_warnings == 2
