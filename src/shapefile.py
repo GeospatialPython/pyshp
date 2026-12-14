@@ -255,6 +255,7 @@ class ReadWriteSeekableBinStream(Protocol):
     def tell(self) -> int: ...
     @property
     def closed(self) -> bool: ...
+    def truncate(self, size: int | None = None, /) -> int: ...
 
 
 # File name, file object or anything with a read() method that returns bytes.
@@ -3107,30 +3108,25 @@ class DbfReader(_HasExitStack):
         self._dbfHeader()
 
         self.file.seek(-1, 2)  # one byte before EOF
-        self._last_byte = self.file.read(1)
-        last_byte_int = int.from_bytes(self._last_byte, byteorder="big")
+        self.last_byte = self.file.read(1)
 
-        declared_file_length_B = (
-            self._dbfHdrLength + self.numRecords * self._record_length + 1
-        )
-
-        if declared_file_length_B == self.file_size_B:
-            if last_byte_int != 0x1A:
+        if self.declared_file_length_B == self.file_size_B:
+            if self.last_byte != b"\x1a":
                 msg = (
                     "Actual file size matches declared file size (header and records size + 1) "
-                    f"but EOF byte: {last_byte_int:#x} is not 0x1a "
+                    rf"but EOF byte: {self.last_byte!r} is not b'\x1a' "
                 )
                 if self.strict:
                     raise dbfFileException(msg)
                 warnings.warn(msg)
-        elif declared_file_length_B - 1 == self.file_size_B:
+        elif self.declared_file_length_B - 1 == self.file_size_B:
             # Missing EOF byte
             msg = (
                 "File length is exactly the declared header and records size, "
                 "but misses the EOF byte. "
             )
-            if last_byte_int == 0x1A:
-                msg += f"Last byte: {last_byte_int:#x} is not 0x1a (EOF byte special value) "
+            if self.last_byte == b"\x1a":
+                msg += f"Last byte: {self.last_byte!r} is not b'\x1a' (EOF byte special value) "
             else:
                 msg += "Last byte is 0x1a, but that value could also be from the last record's data. "
             msg += "Note: In previous versions of PyShp, Writers did not output a .dbf EOF byte "
@@ -3141,8 +3137,16 @@ class DbfReader(_HasExitStack):
 
         else:
             _check_file_length(
-                declared_file_length_B, self.file_size_B, self.file, self._ctx, strict
+                self.declared_file_length_B,
+                self.file_size_B,
+                self.file,
+                self._ctx,
+                strict,
             )
+
+    @property
+    def declared_file_length_B(self) -> int:
+        return self._dbfHdrLength + self.numRecords * self._record_length + 1
 
     def __len__(self) -> int:
         """Returns the number of records in the .dbf file."""
@@ -4807,23 +4811,54 @@ class DbfWriter(_WriterBase):
 
         self.encoding = encoding
         self.encodingErrors = encodingErrors
-        self.max_num_fields = max_num_fields
-        self.strict = strict
-        self.version = version
-        self.last_updated = last_updated
-        self.require_fields = require_fields
-
-        self.fields: list[Field] = []
-        self.recNum = 0
-        self._header(require_fields=False)  # No fields needed for now.
         self._is_utf8 = encoding.replace("-", "").replace("_", "").lower() == "utf8"
-
         (
             self._BOM,
             self._decoded_ascii_spaces,
             self._decoded_mixed_bytes,
             self._decoded_null_bytes,
         ) = _BOM_and_dbf_decoded_pad_bytes(b" ", encoding)
+        self.max_num_fields = max_num_fields
+        self.strict = strict
+        self.require_fields = require_fields
+
+        # Assumes self.file_size_B set by _WriterBase.__init__
+        if self.file_size_B == 0:
+            self.version = version
+            self.last_updated = last_updated
+            self.fields: list[Field] = []
+            self.recNum = 0
+            self._header(require_fields=False)  # No fields needed for now.
+            return
+
+        if self.file_size_B < 0:
+            raise ValueError(
+                f"Negative file size: {self.file_size_B} from {self.file}. Custom file object? "
+            )
+
+        with DbfReader(
+            dbf=self.file,
+            encoding=encoding,
+            encodingErrors=encodingErrors,
+            strict=strict,
+        ) as dbf_reader:
+            self.version = dbf_reader.version
+            self.last_updated = (
+                dbf_reader.last_updated if last_updated is None else last_updated
+            )
+            self.fields = list(dbf_reader.data_fields)
+            self.recNum = dbf_reader.numRecords
+
+            has_EOF_byte = (
+                dbf_reader.declared_file_length_B == self.file_size_B
+                and dbf_reader.last_byte == b"\x1a"
+            )
+        #
+
+        if has_EOF_byte:
+            # Drop EOF byte (self.close() will restore it after any new records).
+            self.file.seek(-1, 2)
+            self.file.truncate()
 
     def field(
         # Types of args should match *Field
@@ -4834,6 +4869,17 @@ class DbfWriter(_WriterBase):
         decimal: int = 0,
     ) -> None:
         """Adds a dbf field descriptor to the .dbf file (in its header)."""
+        if self.recNum > 0:
+            raise dbfFileException(
+                f"All .dbf fields must be written to the .dbf file before records are added to it. "
+                f"There are already {self.recNum} records in the file: {self.file}. "
+                "No new fields can be added by DbfWriter. To add these fields, it is recommended to: "
+                " i) create a new .dbf file, "
+                " ii) copy the fields from the old to the new .dbf file, "
+                " iii) add the new fields to the new .dbf file, "
+                " iv) read each record from the old .dbf file, extend it with the value for each "
+                " new field, and write each extended record to the new .dbf file "
+            )
         if len(self.fields) >= self.max_num_fields:
             raise dbfFileException(
                 f".dbf Writer reached maximum number of fields: {self.max_num_fields}."
@@ -5239,6 +5285,7 @@ class ShpWriter(_WriterBase):
         )
         self.strict = strict
 
+        # Assumes self.file_size_B set by _WriterBase.__init__
         if self.file_size_B == 0:
             _reserve_bytes_for_shp_or_shx_header(self.file)
             self.shapeType: int | None = shapeType
@@ -5250,7 +5297,9 @@ class ShpWriter(_WriterBase):
             self._num_bytes_written: int = 100
             return
         if self.file_size_B < 0:
-            raise ValueError(f"Negative file size: {self.file_size_B} from {self.file}")
+            raise ValueError(
+                f"Negative file size: {self.file_size_B} from {self.file}. Custom file object? "
+            )
 
         with ShpReader(shp=self.file, strict=self.strict) as shp_reader:
             if shapeType is None:
