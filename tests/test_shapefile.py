@@ -2413,12 +2413,12 @@ def test_read_latin1_shapefile_cpg_file(
 
 def test_strict_DbfWriter_wont_write_corrupt_short_file() -> None:
     stream = io.BytesIO()
-    stream.write(b"9" * 100)
 
     with pytest.raises(shapefile.dbfFileException):
         w = shapefile.DbfWriter(dbf=stream, strict=True)
         w.field("n", "C", size=1)
         w.record("t")
+        stream.write(b"9" * 100)
         w.close()
 
 
