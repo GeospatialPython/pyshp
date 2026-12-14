@@ -12,8 +12,8 @@ The Python Shapefile Library (PyShp) reads and writes ESRI Shapefiles in pure Py
 
 - **Author**: [Joel Lawhead](https://github.com/GeospatialPython)
 - **Maintainers**: [James Parrott](https://github.com/JamesParrott) & [Karim Bahgat](https://github.com/karimbahgat)
-- **Version**: 3.1.15.dev
-- **Date**: 9th Dec 2026
+- **Version**: 3.2.0
+- **Date**: 14th Dec 2026
 - **License**: [MIT](https://github.com/GeospatialPython/pyshp/blob/master/LICENSE.TXT)
 
 ## Contents
@@ -98,8 +98,9 @@ part of your geospatial project.
 # Recent version Changes
 See also the Older version Changes section below
 
-## 3.1.15.dev
+## 3.2.0
 ### Writing data
+ - Writer instances (plus Shp, Shx & DbfWriters) no longer overwrite existing files, and should be able to continue writing (appending shapes and records) to existing shapefiles.
  - Dates (in attribute records) can now be specified as tuples (of three integers).
  - Allow fields to be empty in Writer and DbfWriter if require_fields=False.
  - Writer and DbfWriter can customise version and last_updated date.

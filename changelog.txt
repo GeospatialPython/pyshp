@@ -1,4 +1,7 @@
-VERSION 3.1.15.dev
+VERSION 3.2.0
+2026-12-14
+	* Writer instances (plus Shp, Shx & DbfWriters) no longer overwrite existing files, and
+	should be able to continue writing (appending shapes and records) to existing shapefiles.
 2026-12-12
 	* Fix off by one bug in _truncate_utf8_str_encoding.
 	* Allow fields to be empty in Writer and DbfWriter if require_fields=False.
