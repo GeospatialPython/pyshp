@@ -5238,16 +5238,53 @@ class ShpWriter(_WriterBase):
             ctx=self._ctx,
         )
         self.strict = strict
-        _reserve_bytes_for_shp_or_shx_header(self.file)
-        self.shapeType: int | None = shapeType
-        # Geometry record offsets and lengths for writing shx file.
-        if _num_shapes is None:
-            _num_shapes = 0
-        self.shpNum = _num_shapes
-        self._bbox: BBox | None = None
-        self._zbox: ZBox | None = None
-        self._mbox: MBox | None = None
-        self._num_bytes_written: int = 100
+
+        if self.file_size_B == 0:
+            _reserve_bytes_for_shp_or_shx_header(self.file)
+            self.shapeType: int | None = shapeType
+            # Geometry record offsets and lengths for writing shx file.
+            self.shpNum = 0 if _num_shapes is None else _num_shapes
+            self._bbox: BBox | None = None
+            self._zbox: ZBox | None = None
+            self._mbox: MBox | None = None
+            self._num_bytes_written: int = 100
+            return
+        if self.file_size_B < 0:
+            raise ValueError(f"Negative file size: {self.file_size_B} from {self.file}")
+
+        with ShpReader(shp=self.file, strict=self.strict) as shp_reader:
+            if shapeType is None:
+                self.shapeType = shp_reader.shapeType
+            elif shp_reader.shapeType not in (shapeType, NULL):
+                raise ValueError(
+                    f"Cannot convert Shapefile of type: {shp_reader.shapeTypeName} "
+                    f"to {SHAPETYPE_LOOKUP.get(shapeType)} ({shapeType}). "
+                )
+            else:
+                self.shapeType = shapeType
+
+            if _num_shapes is None:
+                shp_reader.cache_all_headers()
+                self.shpNum = len(shp_reader.offsets)
+            elif _num_shapes < 0:
+                raise ValueError(f"Negative number of shapes: {_num_shapes}")
+            else:
+                # To support number of shapes being supplied from a .shx file.
+                # Just trust the number is correct until proven otherwise
+                # (e.g. if the user expressly validates it).
+                self.shpNum = _num_shapes
+
+            self._bbox = shp_reader.bbox
+            self._zbox = shp_reader.zbox
+            self._mbox = shp_reader.mbox
+            # ShpReader validated shp_reader.shp_file_size_B against the file
+            # so this will equal self.file_size_B.  But in case these checks
+            # are relaxed in future, preserve the value from the original header.
+            self._num_bytes_written = shp_reader.shp_file_size_B
+
+        # self.shape and self._shape_record currently expect to start writing
+        # to the end of the file (they're both essentially append ops).
+        self.file.seek(0, 2)
 
     def _header(self) -> None:
         declared_size_B = self._num_bytes_written
