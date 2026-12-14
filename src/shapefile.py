@@ -5515,14 +5515,38 @@ class ShxWriter(_WriterBase):
         shx: str | PathLike[Any] | ReadWriteSeekableBinStream,
         shp_writer: _ShpWriterInfo,
         strict: bool = True,
+        *,
+        suppress_shape_record_overlap_exception: bool = False,
     ):
         super().__init__(
             file=shx,
             ctx=self._ctx,
         )
-        _reserve_bytes_for_shp_or_shx_header(self.file)
+
         self.shp_writer = shp_writer
         self.strict = strict
+        self._suppress_shape_record_overlap_exception = (
+            suppress_shape_record_overlap_exception
+        )
+
+        # Assumes self.file_size_B set by _WriterBase.__init__
+        if self.file_size_B == 0:
+            _reserve_bytes_for_shp_or_shx_header(self.file)
+            return
+
+        if self.file_size_B < 0:
+            raise ValueError(
+                f"Negative file size: {self.file_size_B} from {self.file}. Custom file object? "
+            )
+
+        # ShxWriter seems to require no state variables other than self.file
+        ShxReader(
+            shx=self.file,
+            suppress_lazy_deletion_warning=not strict,
+            suppress_shape_record_overlap_exception=suppress_shape_record_overlap_exception,
+        )
+
+        self.file.seek(0, 2)
 
     def _shx_record(self, offset_B: int, length_B: int) -> None:
         """Writes the shx records."""
