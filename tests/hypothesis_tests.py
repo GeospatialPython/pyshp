@@ -1053,8 +1053,8 @@ def _assert_reader_matches_expected_records(
 def _write_records_to_strict(
     w: Any,
     field_indices: Container[int],
-    records: list[Rec],
-    del_flags: list[bool],
+    records: Iterable[Rec],
+    del_flags: Iterable[bool],
     use_del_flags: bool = False,
 ) -> list[tuple[bool, Rec]]:
 
@@ -1300,7 +1300,6 @@ def codes_codecs_fields_shapes_and_records_plus_splits(
     list[bool],
     list[int],
     list[int],
-    list[int],
 ]:
     code, encoding, fields, shapes, records, del_flags = draw(
         codes_codecs_fields_shapes_and_records()
@@ -1308,10 +1307,9 @@ def codes_codecs_fields_shapes_and_records_plus_splits(
     num_fields = len(fields)
     N = len(shapes)
     field_splits = [0]
-    rec_splits = [0]
-    shape_splits = [0]
+    shape_rec_splits = [0]
 
-    for s, ub in zip([field_splits, rec_splits, shape_splits], [num_fields, N, N]):
+    for s, ub in zip([field_splits, shape_rec_splits], [num_fields, N]):
         if ub >= 2:
             s.extend(
                 draw(sets(integers(min_value=1, max_value=ub - 1), max_size=ub - 1))
@@ -1327,8 +1325,7 @@ def codes_codecs_fields_shapes_and_records_plus_splits(
         records,
         del_flags,
         field_splits,
-        rec_splits,
-        shape_splits,
+        shape_rec_splits,
     )
 
 
@@ -1348,7 +1345,6 @@ def test_shapefile_multiple_writers_reader_iterShapeRecords(
         list[bool],
         list[int],
         list[int],
-        list[int],
     ],
 ) -> None:
     (
@@ -1359,8 +1355,7 @@ def test_shapefile_multiple_writers_reader_iterShapeRecords(
         records,
         del_flags,
         field_splits,
-        rec_splits,
-        shape_splits,
+        shape_rec_splits,
     ) = codes_codecs_fields_shapes_and_records_and_splits
 
     streams = {
@@ -1381,62 +1376,73 @@ def test_shapefile_multiple_writers_reader_iterShapeRecords(
 
     indexed_fields_it = enumerate(fields)
 
-    w = shp.Writer(shapeType=code_ex, encoding=encoding, strict=True, **streams)  # type: ignore[arg-type]
+    w = shp.Writer(
+        shapeType=code_ex,
+        encoding=encoding,
+        strict=True,
+        require_fields=False,
+        **streams,  # type: ignore[arg-type]
+    )
 
-    for start, end in itertools.pairwise(field_splits):
-        for i, field in itertools.islice(indexed_fields_it, end - start):
-            try:
-                w.field(**field)
-            except shp.DbfStringDataLoss:
-                pass
-            else:
-                written_fields.append(field)
-                written_field_indices.add(i)
-        if end == field_splits[-1]:
-            break
-        w.close()
-        w = shp.Writer(shapeType=code_ex, encoding=encoding, strict=True, **streams)  # type: ignore[arg-type]
-    #
-
-    records_it = iter(records)
-    for start, end in itertools.pairwise(rec_splits):
-        for record in itertools.islice(records_it, end - start):
-            written_records.extend(
-                _write_records_to_strict(
-                    w.dbf_writer, written_field_indices, records, del_flags, True
-                )
+    with ignore_warnings(shp.PossibleDataLoss):
+        for start, end in itertools.pairwise(field_splits):
+            for i, field in itertools.islice(indexed_fields_it, end - start):
+                try:
+                    w.field(**field)
+                except shp.DbfStringDataLoss:
+                    pass
+                else:
+                    written_fields.append(field)
+                    written_field_indices.add(i)
+            if end == field_splits[-1]:
+                break
+            w.close()
+            w = shp.Writer(
+                shapeType=code_ex,
+                encoding=encoding,
+                strict=True,
+                require_fields=False,
+                **streams,  # type: ignore[arg-type]
             )
         #
 
-        if end == rec_splits[-1]:
-            break
-        w.close()
-        w = shp.Writer(shapeType=code_ex, encoding=encoding, strict=True, **streams)  # type: ignore[arg-type]
-    #
+        if not written_fields:
+            try:
+                w.close()
+            except shp.dbfFileException:
+                pass
+            return
 
-    if not written_fields or written_records is None:
-        try:
+        records_it = iter(records)
+        shapes_it = iter(shapes)
+        del_flags_it = iter(del_flags)
+        for start, end in itertools.pairwise(shape_rec_splits):
+            n = end - start
+
+            recs_and_del_flags = _write_records_to_strict(
+                w.dbf_writer,
+                written_field_indices,
+                itertools.islice(records_it, n),
+                itertools.islice(del_flags_it, n),
+                True,
+            )
+            written_records.extend(recs_and_del_flags)
+
+            for shape, (del_flag, record) in zip(
+                itertools.islice(shapes_it, n), recs_and_del_flags
+            ):
+                w.shape(shape)  # Always write shapes, so we can test if they're skipped
+                written_shapes.append(shape)
+                if not del_flag:
+                    expected_shapes.append(shape)
+                    expected_records.append((del_flag, record))
+            #
+
             w.close()
-        except shp.dbfFileException:
-            pass
-        return
-
-    shaped_and_recs_it = zip(shapes, written_records)
-    for start, end in itertools.pairwise(shape_splits):
-        for shape, (del_flag, written_record) in itertools.islice(
-            shaped_and_recs_it, end - start
-        ):
-            w.shape(shape)  # Always write the shape, so we can test if they're skipped
-            written_shapes.append(shape)
-            if not del_flag:
-                expected_shapes.append(shape)
-                expected_records.append((del_flag, written_record))
+            if end == shape_rec_splits[-1]:
+                break
+            w = shp.Writer(shapeType=code_ex, encoding=encoding, strict=True, **streams)  # type: ignore[arg-type]
         #
-
-        w.close()
-        if end == shape_splits[-1]:
-            break
-        w = shp.Writer(shapeType=code_ex, encoding=encoding, strict=True, **streams)  # type: ignore[arg-type]
     #
 
     with (
