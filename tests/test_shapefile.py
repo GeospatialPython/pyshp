@@ -2615,3 +2615,45 @@ def test_encode_dbf_string_trimmed_endswith_suffix(args: Any) -> None:
                     assert num_warnings == 1
                 else:
                     assert num_warnings == 2
+
+
+def test_writer_and_dbf_writer_close_files_on_init_failure(tmp_path: Path) -> None:
+    target = tmp_path / "failed_writer"
+    try:
+        shapefile.Writer(target, dbf_last_updated=datetime.date(1800, 1, 1))
+    except ValueError as exc:
+        # While exc (and its traceback frames) stay in scope, init must have closed opened files.
+        _ = exc
+        for ext in (".shp", ".shx", ".dbf"):
+            path = target.with_suffix(ext)
+            if path.exists():
+                path.unlink()
+    else:
+        pytest.fail("Expected ValueError for invalid dbf_last_updated")
+
+    dbf_path = tmp_path / "failed_dbf.dbf"
+    try:
+        shapefile.DbfWriter(dbf_path, last_updated=datetime.date(1800, 1, 1))
+    except ValueError as exc:
+        _ = exc
+        if dbf_path.exists():
+            dbf_path.unlink()
+    else:
+        pytest.fail("Expected ValueError for invalid last_updated")
+
+
+def test_reader_closes_opened_files_on_init_failure(tmp_path: Path) -> None:
+    shp_path = tmp_path / "valid.shp"
+    with shapefile.ShpWriter(shp_path, shapeType=shapefile.POINT):
+        pass
+    corrupt_dbf = tmp_path / "corrupt.dbf"
+    corrupt_dbf.write_bytes(b"corrupt")
+
+    try:
+        shapefile.Reader(shp=shp_path, dbf=corrupt_dbf)
+    except Exception as exc:
+        _ = exc
+        shp_path.unlink()
+        corrupt_dbf.unlink()
+    else:
+        pytest.fail("Expected exception for corrupt dbf")

@@ -28,7 +28,7 @@ from collections.abc import (
     Reversible,
     Sequence,
 )
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime
 from os import PathLike
@@ -2912,6 +2912,16 @@ _HasExitStackT = TypeVar("_HasExitStackT", bound="_HasExitStack")
 # This will only ever hold at most one context manager.
 # But an ExitStack is the right tool for the job
 # when the number of context manager(s) depends on user input.
+@contextmanager
+def _close_on_error(exit_stack: ExitStack) -> Iterator[None]:
+    """Close owned handles registered so far when initialization fails."""
+    try:
+        yield
+    except BaseException:
+        exit_stack.close()
+        raise
+
+
 class _HasExitStack:
     """This mixin / base class lets all 8 Reader and Writer
     instances be used as context managers without
@@ -3088,61 +3098,62 @@ class DbfReader(_HasExitStack):
         strict: bool = False,
     ):
         super().__init__()
-        self.file, self.file_size_B = _ensure_readable_file_obj(
-            file=dbf,
-            exit_stack=self.exit_stack,
-            ctx=self._ctx,
-        )
+        with _close_on_error(self.exit_stack):
+            self.file, self.file_size_B = _ensure_readable_file_obj(
+                file=dbf,
+                exit_stack=self.exit_stack,
+                ctx=self._ctx,
+            )
 
-        self.encoding = encoding
-        self.encodingErrors = encodingErrors
-        self.strict = strict
+            self.encoding = encoding
+            self.encodingErrors = encodingErrors
+            self.strict = strict
 
-        self.data_fields: list[Field] = []
-        self._fieldLookup: dict[str, int] = {}
-        # Use a dict[int, bytes] instead of list[bytes] so
-        # cache entries can be added in any order.
-        self._deletion_flags_cache: dict[int, bytes] = {}
-        self._undeleted_records_indices: list[int] = []
+            self.data_fields: list[Field] = []
+            self._fieldLookup: dict[str, int] = {}
+            # Use a dict[int, bytes] instead of list[bytes] so
+            # cache entries can be added in any order.
+            self._deletion_flags_cache: dict[int, bytes] = {}
+            self._undeleted_records_indices: list[int] = []
 
-        self._dbfHeader()
+            self._dbfHeader()
 
-        self.file.seek(-1, 2)  # one byte before EOF
-        self.last_byte = self.file.read(1)
+            self.file.seek(-1, 2)  # one byte before EOF
+            self.last_byte = self.file.read(1)
 
-        if self.declared_file_length_B == self.file_size_B:
-            if self.last_byte != b"\x1a":
+            if self.declared_file_length_B == self.file_size_B:
+                if self.last_byte != b"\x1a":
+                    msg = (
+                        "Actual file size matches declared file size (header and records size + 1) "
+                        rf"but EOF byte: {self.last_byte!r} is not b'\x1a' "
+                    )
+                    if self.strict:
+                        raise dbfFileException(msg)
+                    warnings.warn(msg)
+            elif self.declared_file_length_B - 1 == self.file_size_B:
+                # Missing EOF byte
                 msg = (
-                    "Actual file size matches declared file size (header and records size + 1) "
-                    rf"but EOF byte: {self.last_byte!r} is not b'\x1a' "
+                    "File length is exactly the declared header and records size, "
+                    "but misses the EOF byte. "
                 )
+                if self.last_byte == b"\x1a":
+                    msg += f"Last byte: {self.last_byte!r} is not b'\x1a' (EOF byte special value) "
+                else:
+                    msg += "Last byte is 0x1a, but that value could also be from the last record's data. "
+                msg += "Note: In previous versions of PyShp, Writers did not output a .dbf EOF byte "
                 if self.strict:
-                    raise dbfFileException(msg)
-                warnings.warn(msg)
-        elif self.declared_file_length_B - 1 == self.file_size_B:
-            # Missing EOF byte
-            msg = (
-                "File length is exactly the declared header and records size, "
-                "but misses the EOF byte. "
-            )
-            if self.last_byte == b"\x1a":
-                msg += f"Last byte: {self.last_byte!r} is not b'\x1a' (EOF byte special value) "
-            else:
-                msg += "Last byte is 0x1a, but that value could also be from the last record's data. "
-            msg += "Note: In previous versions of PyShp, Writers did not output a .dbf EOF byte "
-            if self.strict:
-                raise PossiblyCorruptFileHeader(msg)
-            msg += "so no warning will be given.  Set strict=True to raise an Exception for this instead. "
-            logger.info(msg)
+                    raise PossiblyCorruptFileHeader(msg)
+                msg += "so no warning will be given.  Set strict=True to raise an Exception for this instead. "
+                logger.info(msg)
 
-        else:
-            _check_file_length(
-                self.declared_file_length_B,
-                self.file_size_B,
-                self.file,
-                self._ctx,
-                strict,
-            )
+            else:
+                _check_file_length(
+                    self.declared_file_length_B,
+                    self.file_size_B,
+                    self.file,
+                    self._ctx,
+                    strict,
+                )
 
     @property
     def declared_file_length_B(self) -> int:
@@ -3608,21 +3619,22 @@ class ShxReader(_HasExitStack):
         suppress_lazy_deletion_warning: bool = True,
     ):
         super().__init__()
-        self.file, self.file_size_B = _ensure_readable_file_obj(
-            file=shx,
-            exit_stack=self.exit_stack,
-            ctx=self._ctx,
-        )
-        self.numShapes: int
-        self._shape_lengths_B: list[int]
-        self._offsets: list[int]
-        self._lazy_deletion_gaps: dict[int, tuple[int, int]]
-        self._shxHeader()
-        self._shxRecords_16bw: array.array[int] | None = None
-        self._suppress_shape_record_overlap_exception = (
-            suppress_shape_record_overlap_exception
-        )
-        self._suppress_lazy_deletion_warning = suppress_lazy_deletion_warning
+        with _close_on_error(self.exit_stack):
+            self.file, self.file_size_B = _ensure_readable_file_obj(
+                file=shx,
+                exit_stack=self.exit_stack,
+                ctx=self._ctx,
+            )
+            self.numShapes: int
+            self._shape_lengths_B: list[int]
+            self._offsets: list[int]
+            self._lazy_deletion_gaps: dict[int, tuple[int, int]]
+            self._shxHeader()
+            self._shxRecords_16bw: array.array[int] | None = None
+            self._suppress_shape_record_overlap_exception = (
+                suppress_shape_record_overlap_exception
+            )
+            self._suppress_lazy_deletion_warning = suppress_lazy_deletion_warning
 
     def _shxHeader(self) -> None:
         """Reads the header information from a .shx file."""
@@ -3709,15 +3721,16 @@ class ShpReader(_HasExitStack):
         strict: bool = False,
     ):
         super().__init__()
-        self.file, self.file_size_B = _ensure_readable_file_obj(
-            file=shp,
-            exit_stack=self.exit_stack,
-            ctx=self._ctx,
-        )
-        self.strict = strict
-        self.shapeType: int
-        self._shpHeader()
-        self.headers_cache: list[ShapeHeaderInfo] = []
+        with _close_on_error(self.exit_stack):
+            self.file, self.file_size_B = _ensure_readable_file_obj(
+                file=shp,
+                exit_stack=self.exit_stack,
+                ctx=self._ctx,
+            )
+            self.strict = strict
+            self.shapeType: int
+            self._shpHeader()
+            self.headers_cache: list[ShapeHeaderInfo] = []
 
     @property
     def shapeTypeName(self) -> str:
@@ -4054,106 +4067,109 @@ class Reader(_HasExitStack):
         self.shapeName = "Not specified"
         self.numShapes: int = 0
         self.path: str | os.PathLike[Any] | None = None
-        # See if a shapefile name was passed as the first argument
-        if shapefile_path:
-            if not isinstance(shapefile_path, (str, os.PathLike)):
-                raise TypeError(
-                    f"Unsupported shapefile path argument type: {type(shapefile_path)}. "
-                    "The first arg of Reader must be a str or pathlib.Path"
-                    " (or satisfy os.PathLike). "
-                )
-            discarded_kwargs = {}
-            if shp is not None and not isinstance(shp, _NoShpSentinel):
-                discarded_kwargs["shp"] = shp
-            if shx is not None:
-                discarded_kwargs["shx"] = shx
-            if dbf is not None:
-                discarded_kwargs["dbf"] = dbf
-            if cpg is not None:
-                discarded_kwargs["cpg"] = cpg
-            if discarded_kwargs:
-                raise TypeError(
-                    "Please be specific about the shapefile you want to load. "
-                    f"Got: {shapefile_path}, plus the following unusable "
-                    " kwargs: {discarded_kwargs} which previous versions of PyShp ignored. \n"
-                    "Only either: i) exactly one positional arg \n"
-                    "         or: ii) one or both of shp and dbf, optionally plus shx and cpg kwargs\n"
-                    "is currently supported.  All other kwargs may be set (or not). "
-                )
-            self.path = shapefile_path
+        with _close_on_error(self.exit_stack):
+            # See if a shapefile name was passed as the first argument
+            if shapefile_path:
+                if not isinstance(shapefile_path, (str, os.PathLike)):
+                    raise TypeError(
+                        f"Unsupported shapefile path argument type: {type(shapefile_path)}. "
+                        "The first arg of Reader must be a str or pathlib.Path"
+                        " (or satisfy os.PathLike). "
+                    )
+                discarded_kwargs = {}
+                if shp is not None and not isinstance(shp, _NoShpSentinel):
+                    discarded_kwargs["shp"] = shp
+                if shx is not None:
+                    discarded_kwargs["shx"] = shx
+                if dbf is not None:
+                    discarded_kwargs["dbf"] = dbf
+                if cpg is not None:
+                    discarded_kwargs["cpg"] = cpg
+                if discarded_kwargs:
+                    raise TypeError(
+                        "Please be specific about the shapefile you want to load. "
+                        f"Got: {shapefile_path}, plus the following unusable "
+                        " kwargs: {discarded_kwargs} which previous versions of PyShp ignored. \n"
+                        "Only either: i) exactly one positional arg \n"
+                        "         or: ii) one or both of shp and dbf, optionally plus shx and cpg kwargs\n"
+                        "is currently supported.  All other kwargs may be set (or not). "
+                    )
+                self.path = shapefile_path
 
-            if isinstance(self.path, str):
-                # Try to parse to a supported URL first, as
-                # because pathlib.Path parses URLs like relative file paths
-                # (Path.resolve even returns an absolute one from one, which
-                # could even exist on a Posix file system if the user has a dir
-                # called "https:").
-                url_info = urlsplit(self.path)
-                if (
-                    url_info.netloc
-                    and url_info.scheme
-                    and (
-                        not IS_WINDOWS or not Path(f"{url_info.scheme}:").is_dir()
-                    )  # scheme != drive letter
-                    and url_info.scheme.lower().startswith(SUPPORTED_URL_SCHEMES)
-                ):
-                    # i) ".zip" in the domain name no longer implies it's a url
-                    # to a .zip file (e.g. www.zipfiles.com/unzipped_shapefile.shp).
-                    # ii) Paths to specific shapefiles within zip files from URLs not supported.
-                    if Path(url_info.path).suffix.lower() == ".zip":
-                        zipfileobj = self._download_binary_file_from_url(
-                            url_info,
-                            ".zip",
-                            add_to_exit_stack=False,
-                            suppress_http_errors=False,
-                        )
-                        if zipfileobj is None:
-                            raise ShapefileException("Error downloading: {self.path}")
-                        self._load_from_zipfileobj(zipfileobj)
-                    else:
-                        self._load_from_url(url_info)
+                if isinstance(self.path, str):
+                    # Try to parse to a supported URL first, as
+                    # because pathlib.Path parses URLs like relative file paths
+                    # (Path.resolve even returns an absolute one from one, which
+                    # could even exist on a Posix file system if the user has a dir
+                    # called "https:").
+                    url_info = urlsplit(self.path)
+                    if (
+                        url_info.netloc
+                        and url_info.scheme
+                        and (
+                            not IS_WINDOWS or not Path(f"{url_info.scheme}:").is_dir()
+                        )  # scheme != drive letter
+                        and url_info.scheme.lower().startswith(SUPPORTED_URL_SCHEMES)
+                    ):
+                        # i) ".zip" in the domain name no longer implies it's a url
+                        # to a .zip file (e.g. www.zipfiles.com/unzipped_shapefile.shp).
+                        # ii) Paths to specific shapefiles within zip files from URLs not supported.
+                        if Path(url_info.path).suffix.lower() == ".zip":
+                            zipfileobj = self._download_binary_file_from_url(
+                                url_info,
+                                ".zip",
+                                add_to_exit_stack=False,
+                                suppress_http_errors=False,
+                            )
+                            if zipfileobj is None:
+                                raise ShapefileException(
+                                    "Error downloading: {self.path}"
+                                )
+                            self._load_from_zipfileobj(zipfileobj)
+                        else:
+                            self._load_from_url(url_info)
+                            # Raises ShapefileException if not self._shp or self._dbf
+                        return
+
+                path = Path(self.path).resolve()
+                paths = [path]
+                paths.extend(path.parents)
+                # Checking path.anchor != "" (e.g. "/" or r"c:\") because Path("https://...").parents[-1] == Path(".")
+                # Only test paths[-1].is_dir() because later path dirs could be inside a zip file.
+                if path.anchor and paths[-1].is_dir():
+                    zippath = next(
+                        (
+                            p
+                            for p in reversed(paths)
+                            if p.suffix.lower() == ".zip" and p.is_file()
+                        ),
+                        None,
+                    )
+                    if zippath is not None:
+                        self._load_from_local_zip_file(path, zippath)
                         # Raises ShapefileException if not self._shp or self._dbf
-                    return
+                        return
 
-            path = Path(self.path).resolve()
-            paths = [path]
-            paths.extend(path.parents)
-            # Checking path.anchor != "" (e.g. "/" or r"c:\") because Path("https://...").parents[-1] == Path(".")
-            # Only test paths[-1].is_dir() because later path dirs could be inside a zip file.
-            if path.anchor and paths[-1].is_dir():
-                zippath = next(
-                    (
-                        p
-                        for p in reversed(paths)
-                        if p.suffix.lower() == ".zip" and p.is_file()
-                    ),
-                    None,
-                )
-                if zippath is not None:
-                    self._load_from_local_zip_file(path, zippath)
-                    # Raises ShapefileException if not self._shp or self._dbf
-                    return
+                self.load(path)
+                # Raises ShapefileException if not self._shp or self._dbf
+                #
+                return
 
-            self.load(path)
-            # Raises ShapefileException if not self._shp or self._dbf
-            #
-            return
+            if not isinstance(shp, _NoShpSentinel):
+                self._shp = self._seek_0_on_file_obj_wrap_or_open_from_name(".shp", shp)
+                self._shx = self._seek_0_on_file_obj_wrap_or_open_from_name(".shx", shx)
 
-        if not isinstance(shp, _NoShpSentinel):
-            self._shp = self._seek_0_on_file_obj_wrap_or_open_from_name(".shp", shp)
-            self._shx = self._seek_0_on_file_obj_wrap_or_open_from_name(".shx", shx)
+            self._cpg = self._seek_0_on_file_obj_wrap_or_open_from_name(".cpg", cpg)
+            self._dbf = self._seek_0_on_file_obj_wrap_or_open_from_name(".dbf", dbf)
 
-        self._cpg = self._seek_0_on_file_obj_wrap_or_open_from_name(".cpg", cpg)
-        self._dbf = self._seek_0_on_file_obj_wrap_or_open_from_name(".dbf", dbf)
-
-        # Load the files
-        if self._shp:
-            self._get_shp_reader()
-        if self._dbf:
-            # Sets self.encoding
-            self._get_dbf_reader()
-        if self._shx:
-            self._get_shx_reader()
+            # Load the files
+            if self._shp:
+                self._get_shp_reader()
+            if self._dbf:
+                # Sets self.encoding
+                self._get_dbf_reader()
+            if self._shx:
+                self._get_shx_reader()
 
     @functools.cache
     def _get_shp_reader(self) -> ShpReader:
@@ -4764,13 +4780,14 @@ class _WriterBase(_HasExitStack):
         ctx: _ReadWriteableFileCtx,
     ):
         super().__init__()
-        self.file = _ensure_file_obj(
-            file=file,
-            exit_stack=self.exit_stack,
-            ctx=self._ctx,
-        )
-        self.file.seek(0, 2)  # offset=0, whence = 2 => EOF
-        self.file_size_B = self.file.tell()
+        with _close_on_error(self.exit_stack):
+            self.file = _ensure_file_obj(
+                file=file,
+                exit_stack=self.exit_stack,
+                ctx=ctx,
+            )
+            self.file.seek(0, 2)  # offset=0, whence = 2 => EOF
+            self.file_size_B = self.file.tell()
 
     def is_open(self) -> bool:
         return bool(self.file and _is_file_obj_open(self.file))
@@ -4809,56 +4826,57 @@ class DbfWriter(_WriterBase):
             ctx=self._ctx,
         )
 
-        self.encoding = encoding
-        self.encodingErrors = encodingErrors
-        self._is_utf8 = encoding.replace("-", "").replace("_", "").lower() == "utf8"
-        (
-            self._BOM,
-            self._decoded_ascii_spaces,
-            self._decoded_mixed_bytes,
-            self._decoded_null_bytes,
-        ) = _BOM_and_dbf_decoded_pad_bytes(b" ", encoding)
-        self.max_num_fields = max_num_fields
-        self.strict = strict
-        self.require_fields = require_fields
+        with _close_on_error(self.exit_stack):
+            self.encoding = encoding
+            self.encodingErrors = encodingErrors
+            self._is_utf8 = encoding.replace("-", "").replace("_", "").lower() == "utf8"
+            (
+                self._BOM,
+                self._decoded_ascii_spaces,
+                self._decoded_mixed_bytes,
+                self._decoded_null_bytes,
+            ) = _BOM_and_dbf_decoded_pad_bytes(b" ", encoding)
+            self.max_num_fields = max_num_fields
+            self.strict = strict
+            self.require_fields = require_fields
 
-        # Assumes self.file_size_B set by _WriterBase.__init__
-        if self.file_size_B == 0:
-            self.version = version
-            self.last_updated = last_updated
-            self.fields: list[Field] = []
-            self.recNum = 0
-            self._header(require_fields=False)  # No fields needed for now.
-            return
+            # Assumes self.file_size_B set by _WriterBase.__init__
+            if self.file_size_B == 0:
+                self.version = version
+                self.last_updated = last_updated
+                self.fields: list[Field] = []
+                self.recNum = 0
+                self._header(require_fields=False)  # No fields needed for now.
+                return
 
-        if self.file_size_B < 0:
-            raise ValueError(
-                f"Negative file size: {self.file_size_B} from {self.file}. Custom file object? "
-            )
+            if self.file_size_B < 0:
+                raise ValueError(
+                    f"Negative file size: {self.file_size_B} from {self.file}. Custom file object? "
+                )
 
-        with DbfReader(
-            dbf=self.file,
-            encoding=encoding,
-            encodingErrors=encodingErrors,
-            strict=strict,
-        ) as dbf_reader:
-            self.version = dbf_reader.version
-            self.last_updated = (
-                dbf_reader.last_updated if last_updated is None else last_updated
-            )
-            self.fields = list(dbf_reader.data_fields)
-            self.recNum = dbf_reader.numRecords
+            with DbfReader(
+                dbf=self.file,
+                encoding=encoding,
+                encodingErrors=encodingErrors,
+                strict=strict,
+            ) as dbf_reader:
+                self.version = dbf_reader.version
+                self.last_updated = (
+                    dbf_reader.last_updated if last_updated is None else last_updated
+                )
+                self.fields = list(dbf_reader.data_fields)
+                self.recNum = dbf_reader.numRecords
 
-            has_EOF_byte = (
-                dbf_reader.declared_file_length_B == self.file_size_B
-                and dbf_reader.last_byte == b"\x1a"
-            )
-        #
+                has_EOF_byte = (
+                    dbf_reader.declared_file_length_B == self.file_size_B
+                    and dbf_reader.last_byte == b"\x1a"
+                )
+            #
 
-        if has_EOF_byte:
-            # Drop EOF byte (self.close() will restore it after any new records).
-            self.file.seek(-1, 2)
-            self.file.truncate()
+            if has_EOF_byte:
+                # Drop EOF byte (self.close() will restore it after any new records).
+                self.file.seek(-1, 2)
+                self.file.truncate()
 
     def field(
         # Types of args should match *Field
@@ -5283,57 +5301,58 @@ class ShpWriter(_WriterBase):
             file=shp,
             ctx=self._ctx,
         )
-        self.strict = strict
+        with _close_on_error(self.exit_stack):
+            self.strict = strict
 
-        # Assumes self.file_size_B set by _WriterBase.__init__
-        if self.file_size_B == 0:
-            _reserve_bytes_for_shp_or_shx_header(self.file)
-            self.shapeType: int | None = shapeType
-            # Geometry record offsets and lengths for writing shx file.
-            self.shpNum = 0 if _num_shapes is None else _num_shapes
-            self._bbox: BBox | None = None
-            self._zbox: ZBox | None = None
-            self._mbox: MBox | None = None
-            self._num_bytes_written: int = 100
-            return
-        if self.file_size_B < 0:
-            raise ValueError(
-                f"Negative file size: {self.file_size_B} from {self.file}. Custom file object? "
-            )
-
-        with ShpReader(shp=self.file, strict=self.strict) as shp_reader:
-            if shapeType is None:
-                self.shapeType = shp_reader.shapeType
-            elif shp_reader.shapeType not in (shapeType, NULL):
+            # Assumes self.file_size_B set by _WriterBase.__init__
+            if self.file_size_B == 0:
+                _reserve_bytes_for_shp_or_shx_header(self.file)
+                self.shapeType: int | None = shapeType
+                # Geometry record offsets and lengths for writing shx file.
+                self.shpNum = 0 if _num_shapes is None else _num_shapes
+                self._bbox: BBox | None = None
+                self._zbox: ZBox | None = None
+                self._mbox: MBox | None = None
+                self._num_bytes_written: int = 100
+                return
+            if self.file_size_B < 0:
                 raise ValueError(
-                    f"Cannot convert Shapefile of type: {shp_reader.shapeTypeName} "
-                    f"to {SHAPETYPE_LOOKUP.get(shapeType)} ({shapeType}). "
+                    f"Negative file size: {self.file_size_B} from {self.file}. Custom file object? "
                 )
-            else:
-                self.shapeType = shapeType
 
-            if _num_shapes is None:
-                shp_reader.cache_all_headers()
-                self.shpNum = len(shp_reader.offsets)
-            elif _num_shapes < 0:
-                raise ValueError(f"Negative number of shapes: {_num_shapes}")
-            else:
-                # To support number of shapes being supplied from a .shx file.
-                # Just trust the number is correct until proven otherwise
-                # (e.g. if the user expressly validates it).
-                self.shpNum = _num_shapes
+            with ShpReader(shp=self.file, strict=self.strict) as shp_reader:
+                if shapeType is None:
+                    self.shapeType = shp_reader.shapeType
+                elif shp_reader.shapeType not in (shapeType, NULL):
+                    raise ValueError(
+                        f"Cannot convert Shapefile of type: {shp_reader.shapeTypeName} "
+                        f"to {SHAPETYPE_LOOKUP.get(shapeType)} ({shapeType}). "
+                    )
+                else:
+                    self.shapeType = shapeType
 
-            self._bbox = shp_reader.bbox
-            self._zbox = shp_reader.zbox
-            self._mbox = shp_reader.mbox
-            # ShpReader validated shp_reader.shp_file_size_B against the file
-            # so this will equal self.file_size_B.  But in case these checks
-            # are relaxed in future, preserve the value from the original header.
-            self._num_bytes_written = shp_reader.shp_file_size_B
+                if _num_shapes is None:
+                    shp_reader.cache_all_headers()
+                    self.shpNum = len(shp_reader.offsets)
+                elif _num_shapes < 0:
+                    raise ValueError(f"Negative number of shapes: {_num_shapes}")
+                else:
+                    # To support number of shapes being supplied from a .shx file.
+                    # Just trust the number is correct until proven otherwise
+                    # (e.g. if the user expressly validates it).
+                    self.shpNum = _num_shapes
 
-        # self.shape and self._shape_record currently expect to start writing
-        # to the end of the file (they're both essentially append ops).
-        self.file.seek(0, 2)
+                self._bbox = shp_reader.bbox
+                self._zbox = shp_reader.zbox
+                self._mbox = shp_reader.mbox
+                # ShpReader validated shp_reader.shp_file_size_B against the file
+                # so this will equal self.file_size_B.  But in case these checks
+                # are relaxed in future, preserve the value from the original header.
+                self._num_bytes_written = shp_reader.shp_file_size_B
+
+            # self.shape and self._shape_record currently expect to start writing
+            # to the end of the file (they're both essentially append ops).
+            self.file.seek(0, 2)
 
     def _header(self) -> None:
         declared_size_B = self._num_bytes_written
@@ -5523,30 +5542,31 @@ class ShxWriter(_WriterBase):
             ctx=self._ctx,
         )
 
-        self.shp_writer = shp_writer
-        self.strict = strict
-        self._suppress_shape_record_overlap_exception = (
-            suppress_shape_record_overlap_exception
-        )
-
-        # Assumes self.file_size_B set by _WriterBase.__init__
-        if self.file_size_B == 0:
-            _reserve_bytes_for_shp_or_shx_header(self.file)
-            return
-
-        if self.file_size_B < 0:
-            raise ValueError(
-                f"Negative file size: {self.file_size_B} from {self.file}. Custom file object? "
+        with _close_on_error(self.exit_stack):
+            self.shp_writer = shp_writer
+            self.strict = strict
+            self._suppress_shape_record_overlap_exception = (
+                suppress_shape_record_overlap_exception
             )
 
-        # ShxWriter seems to require no state variables other than self.file
-        ShxReader(
-            shx=self.file,
-            suppress_lazy_deletion_warning=not strict,
-            suppress_shape_record_overlap_exception=suppress_shape_record_overlap_exception,
-        )
+            # Assumes self.file_size_B set by _WriterBase.__init__
+            if self.file_size_B == 0:
+                _reserve_bytes_for_shp_or_shx_header(self.file)
+                return
 
-        self.file.seek(0, 2)
+            if self.file_size_B < 0:
+                raise ValueError(
+                    f"Negative file size: {self.file_size_B} from {self.file}. Custom file object? "
+                )
+
+            # ShxWriter seems to require no state variables other than self.file
+            ShxReader(
+                shx=self.file,
+                suppress_lazy_deletion_warning=not strict,
+                suppress_shape_record_overlap_exception=suppress_shape_record_overlap_exception,
+            )
+
+            self.file.seek(0, 2)
 
     def _shx_record(self, offset_B: int, length_B: int) -> None:
         """Writes the shx records."""
@@ -5623,49 +5643,50 @@ class Writer(_HasExitStack):
         self._shx_writer: ShxWriter | None = None
         self._dbf_writer: DbfWriter | None = None
         self.exit_stack = ExitStack()
-        if target is not None:
-            if shp or shx or dbf:
+        with _close_on_error(self.exit_stack):
+            if target is not None:
+                if shp or shx or dbf:
+                    raise TypeError(
+                        "Unused kwargs were silently ignored by previous versions of PyShp. "
+                        "Either specify target (first positional only arg), "
+                        "or shp and/or dbf, possibly plus shx"
+                    )
+                self._shp = target.with_suffix(".shp")
+                self._shx = target.with_suffix(".shx")
+                self._dbf = target.with_suffix(".dbf")
+            elif not (shp or shx or dbf):
                 raise TypeError(
-                    "Unused kwargs were silently ignored by previous versions of PyShp. "
-                    "Either specify target (first positional only arg), "
-                    "or shp and/or dbf, possibly plus shx"
+                    "Either the target filepath, or any of shp, shx, or dbf must be set to create a shapefile."
                 )
-            self._shp = target.with_suffix(".shp")
-            self._shx = target.with_suffix(".shx")
-            self._dbf = target.with_suffix(".dbf")
-        elif not (shp or shx or dbf):
-            raise TypeError(
-                "Either the target filepath, or any of shp, shx, or dbf must be set to create a shapefile."
-            )
-        if self._shp:
-            self._shp_writer = ShpWriter(
-                shp=self._shp,
-                shapeType=shapeType,
-                strict=strict,
-            )
-            self.exit_stack.enter_context(self._shp_writer)
-        if self._shx:
-            if self._shp_writer is None:
-                raise ShapefileException(
-                    "a .shp file object is required to for a .shx file object "
-                    ", to have shapes to actually create indices for. "
+            if self._shp:
+                self._shp_writer = ShpWriter(
+                    shp=self._shp,
+                    shapeType=shapeType,
+                    strict=strict,
                 )
-            self._shx_writer = ShxWriter(
-                shx=self._shx,
-                shp_writer=self._shp_writer,
-            )
-            self.exit_stack.enter_context(self._shx_writer)
-        if self._dbf:
-            self._dbf_writer = DbfWriter(
-                dbf=self._dbf,
-                encoding=encoding,
-                encodingErrors=encodingErrors,
-                strict=strict,
-                version=dbf_version,
-                last_updated=dbf_last_updated,
-                require_fields=require_fields,
-            )
-            self.exit_stack.enter_context(self._dbf_writer)
+                self.exit_stack.enter_context(self._shp_writer)
+            if self._shx:
+                if self._shp_writer is None:
+                    raise ShapefileException(
+                        "a .shp file object is required to for a .shx file object "
+                        ", to have shapes to actually create indices for. "
+                    )
+                self._shx_writer = ShxWriter(
+                    shx=self._shx,
+                    shp_writer=self._shp_writer,
+                )
+                self.exit_stack.enter_context(self._shx_writer)
+            if self._dbf:
+                self._dbf_writer = DbfWriter(
+                    dbf=self._dbf,
+                    encoding=encoding,
+                    encodingErrors=encodingErrors,
+                    strict=strict,
+                    version=dbf_version,
+                    last_updated=dbf_last_updated,
+                    require_fields=require_fields,
+                )
+                self.exit_stack.enter_context(self._dbf_writer)
 
     @property
     def shp_writer(self) -> ShpWriter:
