@@ -7,9 +7,9 @@ import itertools
 import os
 import string
 import warnings
-from collections.abc import Iterable, Iterator
+from collections.abc import Container, Iterable, Iterator
 from datetime import date
-from typing import Any, TypedDict, TypeVar
+from typing import Any, Literal, TypedDict, TypeVar
 
 import pytest
 from hypothesis import HealthCheck, given, settings  # , reproduce_failure
@@ -27,6 +27,7 @@ from hypothesis.strategies import (
     none,
     one_of,
     sampled_from,
+    sets,
     text,
     tuples,
 )
@@ -801,7 +802,7 @@ T = TypeVar("T")
 
 class FieldsKwargs(TypedDict):
     name: str
-    field_type: str
+    field_type: Literal["C", "D", "F", "L", "M", "N"]
     size: int
     decimal: int
 
@@ -1049,27 +1050,15 @@ def _assert_reader_matches_expected_records(
     )
 
 
-def _write_fields_and_records_to_strict(
+def _write_records_to_strict(
     w: Any,
-    fields: list[FieldsKwargs],
+    field_indices: Container[int],
     records: list[Rec],
     del_flags: list[bool],
     use_del_flags: bool = False,
-) -> tuple[list[FieldsKwargs], list[tuple[bool, Rec]]] | tuple[None, None]:
+) -> list[tuple[bool, Rec]]:
 
-    field_indices, written_records = set(), []
-
-    for i, field in enumerate(fields):
-        try:
-            w.field(**field)
-        except shp.DbfStringDataLoss:
-            pass
-        else:
-            field_indices.add(i)
-
-    if not field_indices:
-        return None, None
-
+    written_records = []
     if use_del_flags:
 
         def write_rec(del_flag: bool, rec: Rec) -> None:
@@ -1088,7 +1077,34 @@ def _write_fields_and_records_to_strict(
         else:
             written_records.append((del_flag, rec))
 
-    written_fields = [field for i, field in enumerate(fields) if i in field_indices]
+    return written_records
+
+
+def _write_fields_and_records_to_strict(
+    w: Any,
+    fields: list[FieldsKwargs],
+    records: list[Rec],
+    del_flags: list[bool],
+    use_del_flags: bool = False,
+) -> tuple[list[FieldsKwargs], list[tuple[bool, Rec]]] | tuple[None, None]:
+
+    field_indices, written_fields = set(), []
+
+    for i, field in enumerate(fields):
+        try:
+            w.field(**field)
+        except shp.DbfStringDataLoss:
+            pass
+        else:
+            field_indices.add(i)
+            written_fields.append(field)
+
+    if not field_indices:
+        return None, None
+
+    written_records = _write_records_to_strict(
+        w, field_indices, records, del_flags, use_del_flags
+    )
 
     return written_fields, written_records
 
@@ -1270,3 +1286,175 @@ def test_truncate_utf8_str_encoding(s_and_size: tuple[str, int]) -> None:
     assert len(truncated_bytes) <= size
     assert encoded.startswith(truncated_bytes)
     assert s.startswith(truncated_str)
+
+
+@composite
+def codes_codecs_fields_shapes_and_records_plus_splits(
+    draw: Any,
+) -> tuple[
+    int,
+    str,
+    list[FieldsKwargs],
+    list[ShapeT],
+    list[Rec],
+    list[bool],
+    list[int],
+    list[int],
+    list[int],
+]:
+    code, encoding, fields, shapes, records, del_flags = draw(
+        codes_codecs_fields_shapes_and_records()
+    )
+    num_fields = len(fields)
+    N = len(shapes)
+    field_splits = [0]
+    rec_splits = [0]
+    shape_splits = [0]
+
+    for s, ub in zip([field_splits, rec_splits, shape_splits], [num_fields, N, N]):
+        if ub >= 2:
+            s.extend(
+                draw(sets(integers(min_value=1, max_value=ub - 1), max_size=ub - 1))
+            )
+        s.append(ub)
+        s.sort()
+
+    return (
+        code,
+        encoding,
+        fields,
+        shapes,
+        records,
+        del_flags,
+        field_splits,
+        rec_splits,
+        shape_splits,
+    )
+
+
+@pytest.mark.hypothesis
+@pytest.mark.hypothesis_dbf
+@settings(suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large])
+@given(
+    codes_codecs_fields_shapes_and_records_and_splits=codes_codecs_fields_shapes_and_records_plus_splits()
+)
+def test_shapefile_multiple_writers_reader_iterShapeRecords(
+    codes_codecs_fields_shapes_and_records_and_splits: tuple[
+        int,
+        str,
+        list[FieldsKwargs],
+        list[ShapeT],
+        list[Rec],
+        list[bool],
+        list[int],
+        list[int],
+        list[int],
+    ],
+) -> None:
+    (
+        code_ex,
+        encoding,
+        fields,
+        shapes,
+        records,
+        del_flags,
+        field_splits,
+        rec_splits,
+        shape_splits,
+    ) = codes_codecs_fields_shapes_and_records_and_splits
+
+    streams = {
+        "shp": io.BytesIO(),
+        "shx": io.BytesIO(),
+        "dbf": io.BytesIO(),
+    }
+
+    w = None
+
+    written_shapes = []
+    written_records = []
+    # expected = excluding shapes whose record's del_flag is marked
+    expected_shapes = []
+    expected_records = []
+    written_fields = []
+    written_field_indices = set()
+
+    indexed_fields_it = enumerate(fields)
+
+    w = shp.Writer(shapeType=code_ex, encoding=encoding, strict=True, **streams)  # type: ignore[arg-type]
+
+    for start, end in itertools.pairwise(field_splits):
+        for i, field in itertools.islice(indexed_fields_it, end - start):
+            try:
+                w.field(**field)
+            except shp.DbfStringDataLoss:
+                pass
+            else:
+                written_fields.append(field)
+                written_field_indices.add(i)
+        if end == field_splits[-1]:
+            break
+        w.close()
+        w = shp.Writer(shapeType=code_ex, encoding=encoding, strict=True, **streams)  # type: ignore[arg-type]
+    #
+
+    records_it = iter(records)
+    for start, end in itertools.pairwise(rec_splits):
+        for record in itertools.islice(records_it, end - start):
+            written_records.extend(
+                _write_records_to_strict(
+                    w.dbf_writer, written_field_indices, records, del_flags, True
+                )
+            )
+        #
+
+        if end == rec_splits[-1]:
+            break
+        w.close()
+        w = shp.Writer(shapeType=code_ex, encoding=encoding, strict=True, **streams)  # type: ignore[arg-type]
+    #
+
+    if not written_fields or written_records is None:
+        try:
+            w.close()
+        except shp.dbfFileException:
+            pass
+        return
+
+    shaped_and_recs_it = zip(shapes, written_records)
+    for start, end in itertools.pairwise(shape_splits):
+        for shape, (del_flag, written_record) in itertools.islice(
+            shaped_and_recs_it, end - start
+        ):
+            w.shape(shape)  # Always write the shape, so we can test if they're skipped
+            written_shapes.append(shape)
+            if not del_flag:
+                expected_shapes.append(shape)
+                expected_records.append((del_flag, written_record))
+        #
+
+        w.close()
+        if end == shape_splits[-1]:
+            break
+        w = shp.Writer(shapeType=code_ex, encoding=encoding, strict=True, **streams)  # type: ignore[arg-type]
+    #
+
+    with (
+        _get_fields_r_context(encoding),
+        shp.Reader(encoding=encoding, strict=True, **streams) as r,  # type: ignore[arg-type]
+    ):
+        _assert_reader_matches_expected_fields(r, written_fields, True)
+
+        _assert_reader_matches_expected_records(r, written_fields, written_records)
+        _assert_reader_matches_expected_shapes(r, code_ex, written_shapes)
+
+        actual_shapes = []
+        actual_records = []
+        for shape_rec in r.iterShapeRecords(skip_shaperecs_with_del_flag_marked=True):
+            actual_shapes.append(shape_rec.shape)
+            actual_records.append(shape_rec.record)
+
+        _assert_actual_matches_expected_shapes(actual_shapes, expected_shapes, code_ex)
+        _assert_actual_matches_expected_records(
+            actual_records, expected_records, written_fields
+        )
