@@ -11,6 +11,7 @@ from __future__ import annotations
 __version__ = "3.2.0"
 
 import array
+import collections
 import functools
 import io
 import itertools
@@ -1028,6 +1029,19 @@ def ring_contains_ring(coords1: PointsT, coords2: list[PointT]) -> bool:
     return all(ring_contains_point(coords1, p2[:2]) for p2 in coords2)
 
 
+_RingInfoT = TypeVar("_RingInfoT", bound="_RingInfo")
+
+
+class _RingInfo(NamedTuple):
+    r_index: int
+    bbox: BBox
+    area: float
+
+    @staticmethod
+    def unsigned_double_area(inst: _RingInfoT) -> float:
+        return abs(inst.area)
+
+
 def organize_polygon_rings(
     rings: Iterable[PointsT], return_errors: dict[str, int] | None = None
 ) -> list[list[PointsT]]:
@@ -1043,116 +1057,164 @@ def organize_polygon_rings(
     explicitly store the structure of the polygons beyond exterior/interior ring orientation.
     """
     # first iterate rings and classify as exterior or hole
-    exteriors = []
-    holes = []
-    for ring in rings:
+    rings = list(rings)
+    exteriors_info: list[tuple[int, _RingInfo]] = []
+    holes_info: list[tuple[int, _RingInfo]] = []
+    # Sort in descending order by abs(area), so that no ring
+    # can be contained by a subsequent one.
+    rings_info: list[_RingInfo] = sorted(
+        (
+            _RingInfo(i, ring_bbox(ring), signed_area(ring, fast=True))
+            for i, ring in enumerate(rings)
+        ),
+        key=_RingInfo.unsigned_double_area,
+        reverse=True,
+    )
+
+    for i, ring_info in enumerate(rings_info):
         # shapefile format defines a polygon as a sequence of rings
         # where exterior rings are clockwise, and holes counterclockwise
-        if is_cw(ring):
+        if ring_info.area < 0:
             # ring is exterior
-            exteriors.append(ring)
-        else:
+            exteriors_info.append((i, ring_info))
+        elif ring_info.area > 0:
             # ring is a hole
-            holes.append(ring)
+            holes_info.append((i, ring_info))
+        else:  # ring_info.area == 0
+            # "the degenerate, zero length or zero area
+            # parts that might result are not allowed "
+            # TODO: Warn?   Check for floating point precision?
+            raise ShapefileException(f"Ring has zero area: {rings[ring_info.r_index]}")
+
+    # no exteriors, be nice and assume due to incorrect winding order
+    if len(exteriors_info) == 0:
+        if return_errors is not None:
+            return_errors["polygon_only_holes"] = len(holes_info)
+        # add as single exterior without any holes
+        return [[rings[info.r_index]] for i, info in holes_info]
 
     # if only one exterior, then all holes belong to that exterior
-    if len(exteriors) == 1:
+    if len(exteriors_info) == 1:
         # exit early
-        poly = [exteriors[0]] + holes
-        polys = [poly]
-        return polys
+        return [
+            [
+                rings[exteriors_info[0][1].r_index],
+                *(rings[info.r_index] for i, info in holes_info),
+            ]
+        ]
 
+    # assert len(exteriors) > 1:
     # multiple exteriors, ie multi-polygon, have to group holes with correct exterior
     # shapefile format does not specify which holes belong to which exteriors
     # so have to do efficient multi-stage checking of hole-to-exterior containment
-    if len(exteriors) > 1:
-        # exit early if no holes
-        if not holes:
-            polys = []
-            for ext in exteriors:
-                poly = [ext]
-                polys.append(poly)
-            return polys
 
-        # first determine each hole's candidate exteriors based on simple bbox contains test
-        hole_exteriors: dict[int, list[int]] = {
-            hole_i: [] for hole_i in range(len(holes))
-        }
-        exterior_bboxes = [ring_bbox(ring) for ring in exteriors]
-        for hole_i in hole_exteriors.keys():
-            hole_bbox = ring_bbox(holes[hole_i])
-            for ext_i, ext_bbox in enumerate(exterior_bboxes):
-                if bbox_contains(ext_bbox, hole_bbox):
-                    hole_exteriors[hole_i].append(ext_i)
+    # exit early if no holes
+    if not holes_info:
+        return [[rings[info.r_index]] for i, info in exteriors_info]
 
-        # then, for holes with still more than one possible exterior, do more detailed hole-in-ring test
-        for hole_i, exterior_candidates in hole_exteriors.items():
-            if len(exterior_candidates) > 1:
-                # get hole sample point
-                ccw = not is_cw(holes[hole_i])
-                hole_sample = ring_sample(holes[hole_i], ccw=ccw)
-                # collect new exterior candidates
-                new_exterior_candidates = []
-                for ext_i in exterior_candidates:
-                    # check that hole sample point is inside exterior
-                    hole_in_exterior = ring_contains_point(
-                        exteriors[ext_i], hole_sample
-                    )
-                    if hole_in_exterior:
-                        new_exterior_candidates.append(ext_i)
+    # first determine each hole's candidate exteriors based on simple bbox contains test
+    # hole_exteriors: dict[int, list[int]] = {
+    #     hole_i: [] for hole_i in range(len(holes))
+    # }
 
-                # set new exterior candidates
-                hole_exteriors[hole_i] = new_exterior_candidates
+    # exterior_bboxes = [ring_bbox(ring) for ring in exteriors]
 
-        # if still holes with more than one possible exterior, means we have an exterior hole nested inside another exterior's hole
-        for hole_i, exterior_candidates in hole_exteriors.items():
-            if len(exterior_candidates) > 1:
-                # exterior candidate with the smallest area is the hole's most immediate parent
-                ext_i = sorted(
-                    exterior_candidates,
-                    key=lambda x: abs(signed_area(exteriors[x], fast=True)),
-                )[0]
-                hole_exteriors[hole_i] = [ext_i]
+    # for hole_i in hole_exteriors.keys():
+    #     hole_bbox = ring_bbox(holes[hole_i])
+    #     for ext_i, ext_bbox in enumerate(exterior_bboxes):
+    #         if bbox_contains(ext_bbox, hole_bbox):
+    #             hole_exteriors[hole_i].append(ext_i)
+    holes_exteriors: dict[_RingInfo, list[tuple[int, _RingInfo]]] = (
+        collections.defaultdict(list)
+    )
+    exteriors_holes: dict[_RingInfo, list[_RingInfo]] = collections.defaultdict(list)
+    # for i, (hole, hole_bbox) in enumerate(zip(holes, holes_bboxes)):
+    #     for j, ext_bbox in enumerate(exterior_bboxes):
+    for ith_biggest, hole_info in holes_info:
+        for jth_biggest, ext_info in exteriors_info:
+            # rings_info was sorted into decreasing order by size
+            if abs(ext_info.area) < abs(hole_info.area):
+                break
+            if bbox_contains(ext_info.bbox, hole_info.bbox):
+                holes_exteriors[hole_info].append((jth_biggest, ext_info))
 
-        # separate out holes that are orphaned (not contained by any exterior)
-        orphan_holes = []
-        for hole_i, exterior_candidates in list(hole_exteriors.items()):
-            if not exterior_candidates:
-                orphan_holes.append(hole_i)
-                del hole_exteriors[hole_i]
-                continue
+    # # then, for holes with still more than one possible exterior, do more detailed hole-in-ring test
+    # for hole_i, exterior_candidates in hole_exteriors.items():
+    #     if len(exterior_candidates) > 1:
+    #         # get hole sample point
+    #         ccw = not is_cw(holes[hole_i])
+    #         hole_sample = ring_sample(holes[hole_i], ccw=ccw)
+    #         # collect new exterior candidates
+    #         new_exterior_candidates = []
+    #         for ext_i in exterior_candidates:
+    #             # check that hole sample point is inside exterior
+    #             hole_in_exterior = ring_contains_point(
+    #                 exteriors[ext_i], hole_sample
+    #             )
+    #             if hole_in_exterior:
+    #                 new_exterior_candidates.append(ext_i)
 
-        # each hole should now only belong to one exterior, group into exterior-holes polygons
-        polys = []
-        for ext_i, ext in enumerate(exteriors):
-            poly = [ext]
-            # find relevant holes
-            poly_holes = []
-            for hole_i, exterior_candidates in list(hole_exteriors.items()):
-                # hole is relevant if previously matched with this exterior
-                if exterior_candidates[0] == ext_i:
-                    poly_holes.append(holes[hole_i])
-            poly += poly_holes
-            polys.append(poly)
+    #         # set new exterior candidates
+    #         hole_exteriors[hole_i] = new_exterior_candidates
 
-        # add orphan holes as exteriors
-        for hole_i in orphan_holes:
-            ext = holes[hole_i]
-            # add as single exterior without any holes
-            poly = [ext]
-            polys.append(poly)
+    for hole_info, ext_candidates in list(holes_exteriors.items()):
+        ccw = hole_info.area > 0
+        hole = rings[hole_info.r_index]
+        hole_sample_pt = ring_sample(hole, ccw=ccw)
+        # exterior candidate with the smallest area is the hole's most immediate parent
+        for jth_biggest, candidate_info in reversed(ext_candidates):
+            if ring_contains_point(rings[candidate_info.r_index], hole_sample_pt):
+                # Drop other candidates (with bigger areas).
+                holes_exteriors[hole_info] = [(jth_biggest, candidate_info)]
+                exteriors_holes[candidate_info].append(hole_info)
+                break
 
-        if orphan_holes and return_errors is not None:
-            return_errors["polygon_orphaned_holes"] = len(orphan_holes)
+    # # if still holes with more than one possible exterior, means we have an exterior hole nested inside another exterior's hole
+    # for hole_info, exterior_candidates in holes_exteriors.items():
+    #     if len(exterior_candidates) > 1:
+    #         # exterior candidate with the smallest area is the hole's most immediate parent
+    #         ext_i = sorted(
+    #             exterior_candidates,
+    #             key=lambda x: abs(signed_area(exteriors[x], fast=True)),
+    #         )[0]
+    #         hole_exteriors[hole_i] = [ext_i]
 
-        return polys
+    # separate out holes that are orphaned (not contained by any exterior)
+    # orphan_holes = []
+    # for hole_i, exterior_candidates in list(hole_exteriors.items()):
+    #     if not exterior_candidates:
+    #         orphan_holes.append(hole_i)
+    #         del hole_exteriors[hole_i]
+    #         continue
+    orphan_holes = [info for i, info in holes_info if info not in holes_exteriors]
+    # each hole should now only belong to one exterior, group into exterior-holes polygons
+    polys = [
+        [rings[info.r_index] for info in itertools.chain([ext], exteriors_holes[ext])]
+        for i, ext in exteriors_info
+    ]
+    # for ext_i, ext in enumerate(exteriors):
+    #     poly = [ext]
+    #     # find relevant holes
+    #     poly_holes = []
+    #     for hole_i, exterior_candidates in list(hole_exteriors.items()):
+    #         # hole is relevant if previously matched with this exterior
+    #         if exterior_candidates[0] == ext_i:
+    #             poly_holes.append(holes[hole_i])
+    #     poly += poly_holes
+    #     polys.append(poly)
 
-    # no exteriors, be nice and assume due to incorrect winding order
-    if return_errors is not None:
-        return_errors["polygon_only_holes"] = len(holes)
-    exteriors = holes
-    # add as single exterior without any holes
-    polys = [[ext] for ext in exteriors]
+    # add orphan holes as exteriors
+    # for hole_i in orphan_holes:
+    #     ext = holes[hole_i]
+    #     # add as single exterior without any holes
+    #     poly = [ext]
+    #     polys.append(poly)
+    for info in orphan_holes:
+        polys.append([rings[info.r_index]])
+
+    if orphan_holes and return_errors is not None:
+        return_errors["polygon_orphaned_holes"] = len(orphan_holes)
+
     return polys
 
 
