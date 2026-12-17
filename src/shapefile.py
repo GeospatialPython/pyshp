@@ -3029,7 +3029,7 @@ def _ensure_readable_file_obj(
 ) -> tuple[FileObjT, int]:
 
     if ctx.ext is None:
-        raise ValueError("_Context object needed")
+        raise ValueError("_FileCtx object needed")
 
     file_obj = _ensure_file_obj(file, exit_stack, ctx)
     file_obj.seek(0, 2)  # offset=0, whence = 2 => EOF
@@ -3050,10 +3050,13 @@ def _check_file_length(
 
     file_name = getattr(file, "name", ctx.ext)
     if declared_file_length_B > actual_file_size_B:
-        raise ctx.ExceptionClass(
+        msg = (
             f"Declared file size: {declared_file_length_B} in {file_name} header "
             f"larger than actual file size: {actual_file_size_B} (bytes)"
         )
+        if strict:
+            raise ctx.ExceptionClass(msg)
+        warnings.warn(msg, category=PossiblyCorruptFileHeader)
 
     msg = (
         f"Declared file size in {file_name} header: {declared_file_length_B} "
@@ -3093,6 +3096,7 @@ class DbfReader(_HasExitStack):
             ctx=self._ctx,
         )
 
+        self.dbf = dbf
         self.encoding = encoding
         self.encodingErrors = encodingErrors
         self.strict = strict
@@ -3140,7 +3144,7 @@ class DbfReader(_HasExitStack):
                 self.file_size_B,
                 self.file,
                 self._ctx,
-                strict,
+                self.strict,
             )
 
     @property
@@ -3180,11 +3184,12 @@ class DbfReader(_HasExitStack):
                 )
             )
 
-        terminator = self.file.read(1)
-        if terminator != b"\r":
-            raise dbfFileException(
-                "Dbf header lacks expected terminator. (likely corrupt?)"
-            )
+        self.terminator = self.file.read(1)
+        if self.terminator != b"\r":
+            msg = f"Dbf header lacks expected terminator (likely corrupt?). File: {self.dbf}"
+            if self.strict:
+                raise dbfFileException(msg)
+            warnings.warn(msg, category=PossiblyCorruptFileHeader)
 
         # store all field positions for easy lookups
         # note: fieldLookup gives the index position of a field inside Reader.fields
@@ -3593,6 +3598,31 @@ class DbfReader(_HasExitStack):
         self.file.seek(self._dbfHdrLength + (index * recSize))
 
 
+def _read_shp_shx_header(
+    file: ReadSeekableBinStream,
+) -> tuple[int, int, BBox, ZBox, MBox]:
+    """Reads the header information from a .shp file."""
+    # Byte 24: File length (in 16-bit words (pairs of bytes)) (Esri spec, p4, Table 1)
+    file.seek(24)
+    declared_file_size_B = unpack(">i", file.read(4))[0] * 2
+    # Shape type
+    file.seek(32)
+    shapeType = unpack("<i", file.read(4))[0]
+    # The shapefile's bounding box (lower left, upper right)
+    bbox = BBox(*unpack("<4d", file.read(32)))
+    # Elevation
+    zbox = ZBox(*unpack("<2d", file.read(16)))
+    # Measure
+    # Measure values less than -1e38 are nodata values according to the spec
+    mbox = MBox(
+        *(
+            float(m_bound) if m_bound >= ISDATA_LOWER_BOUND else None
+            for m_bound in unpack("<2d", file.read(16))
+        )
+    )
+    return declared_file_size_B, shapeType, bbox, zbox, mbox
+
+
 class ShxReader(_HasExitStack):
     """Reads an shx file (a file of file positions
     of shapes in a .shp file).
@@ -3624,14 +3654,12 @@ class ShxReader(_HasExitStack):
         self._suppress_lazy_deletion_warning = suppress_lazy_deletion_warning
 
     def _shxHeader(self) -> None:
-        """Reads the header information from a .shx file."""
-        # Byte 24: File length (in 16-bit words (pairs of bytes)) (Esri spec, p4, Table 1)
-        self.file.seek(24)
-        declared_file_length_B = 2 * unpack(">i", self.file.read(4))[0]
-        _check_file_length(
-            declared_file_length_B, self.file_size_B, self.file, self._ctx
+
+        self.shx_file_size_B, self.shapeType, self.bbox, self.zbox, self.mbox = (
+            _read_shp_shx_header(self.file)
         )
-        shx_records_length_B = declared_file_length_B - 100
+        _check_file_length(self.shx_file_size_B, self.file_size_B, self.file, self._ctx)
+        shx_records_length_B = self.shx_file_size_B - 100
         self.numShapes = shx_records_length_B // 8
 
     @functools.cache
@@ -3723,25 +3751,8 @@ class ShpReader(_HasExitStack):
         return SHAPETYPE_LOOKUP[self.shapeType]
 
     def _shpHeader(self) -> None:
-        """Reads the header information from a .shp file."""
-
-        # File length (16-bit word * 2 = bytes)
-        self.file.seek(24)
-        self.shp_file_size_B = unpack(">i", self.file.read(4))[0] * 2
-        # Shape type
-        self.file.seek(32)
-        self.shapeType = unpack("<i", self.file.read(4))[0]
-        # The shapefile's bounding box (lower left, upper right)
-        self.bbox = BBox(*unpack("<4d", self.file.read(32)))
-        # Elevation
-        self.zbox = ZBox(*unpack("<2d", self.file.read(16)))
-        # Measure
-        # Measure values less than -1e38 are nodata values according to the spec
-        self.mbox = MBox(
-            *(
-                float(m_bound) if m_bound >= ISDATA_LOWER_BOUND else None
-                for m_bound in unpack("<2d", self.file.read(16))
-            )
+        self.shp_file_size_B, self.shapeType, self.bbox, self.zbox, self.mbox = (
+            _read_shp_shx_header(self.file)
         )
         _check_file_length(self.shp_file_size_B, self.file_size_B, self.file, self._ctx)
 
