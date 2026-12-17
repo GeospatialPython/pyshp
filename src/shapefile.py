@@ -3793,12 +3793,14 @@ class ShpReader(_HasExitStack):
             yield header_info
             offset = header_info._next_offset()
 
-    def shape_header(self, index: int) -> ShapeHeaderInfo:
+    def shape_header(self, index: int) -> ShapeHeaderInfo | None:
         while index < 0 or index >= len(self.headers_cache):
             try:
                 next(self._headers_cached_gen())
             except StopIteration:
                 break
+        if len(self.headers_cache) == 0:
+            return None
         return self.headers_cache[index]
 
     def headers_gen(self) -> Iterator[ShapeHeaderInfo]:
@@ -3830,7 +3832,10 @@ class ShpReader(_HasExitStack):
         cached in memory.
         """
         if offset is None or shape_len_B is None:
-            offset, shape_len_B, record_number = self.shape_header(index)
+            result = self.shape_header(index)
+            if result is None:
+                return None
+            offset, shape_len_B, record_number = result
 
         if self.strict:
             self.file.seek(offset)
