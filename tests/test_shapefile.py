@@ -2834,3 +2834,14 @@ def test_MultiPoint_shapes_need_points_or_one_line_only(shape_type: int) -> None
         shapefile.Shape(
             shapeType=shape_type, lines=[_triangle(), CONCAVE_QUADRILATERAL]
         )
+
+
+def test_PointM_takes_m_from_points() -> None:
+    point_m = shapefile.Shape(shapeType=shapefile.POINTM, points=[(0.0, 0, 123)])
+    assert (123,) == point_m.m
+
+
+def test_PointZ_takes_m_and_z_from_points() -> None:
+    point_z = shapefile.Shape(shapeType=shapefile.POINTZ, points=[(0.0, 0, 123, 456)])
+    assert (123,) == point_z.z
+    assert (456,) == point_z.m

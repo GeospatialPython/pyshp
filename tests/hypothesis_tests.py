@@ -506,30 +506,30 @@ MAX_NUM_SHAPES = (MAX_FILE_SIZE_16bw - 50) // 6  # Minus 100B header, 12 bytes
 # per record (the minimum for
 # a Null shape).
 
-shape_codes_names_and_strategies = [
-    (0, "Null Shape", null_shapes),
-    (1, "Point", point_2D),
-    (3, "PolyLine", polyline),
-    (5, "Polygon", polygon),
-    (8, "MultiPoint", multipoint),
-    (11, "PointZ", pointz),
-    (13, "PolyLineZ", polylinez),
-    (15, "PolygonZ", polygonz),
-    (18, "MultiPointZ", multipointz),
-    (21, "PointM", pointm),
-    (23, "PolyLineM", polylinem),
-    (25, "PolygonM", polygonm),
-    (28, "MultiPointM", multipointm),
-    (31, "MultiPatch", multipatch),
-]
+shape_codes_names_and_strategies = {
+    0: ("Null Shape", null_shapes),
+    1: ("Point", point_2D),
+    3: ("PolyLine", polyline),
+    5: ("Polygon", polygon),
+    8: ("MultiPoint", multipoint),
+    11: ("PointZ", pointz),
+    13: ("PolyLineZ", polylinez),
+    15: ("PolygonZ", polygonz),
+    18: ("MultiPointZ", multipointz),
+    21: ("PointM", pointm),
+    23: ("PolyLineM", polylinem),
+    25: ("PolygonM", polygonm),
+    28: ("MultiPointM", multipointm),
+    31: ("MultiPatch", multipatch),
+}
 
 ShapeT = TypeVar("ShapeT", bound=shp.Shape)
 
 
-def code_and_shape_strategy_from_triple(
-    t: tuple[int, str, SearchStrategy[ShapeT]],
+def code_and_shape_strategy_from_item(
+    item: tuple[int, tuple[str, SearchStrategy[ShapeT]]],
 ) -> SearchStrategy[tuple[int, list[ShapeT]]]:
-    x, _name, shapes = t
+    x, (_name, shapes) = item
     return tuples(
         just(x),
         lists(
@@ -541,8 +541,10 @@ def code_and_shape_strategy_from_triple(
 
 
 codes_and_shapes_strategies = [
-    code_and_shape_strategy_from_triple(t) for t in shape_codes_names_and_strategies
+    code_and_shape_strategy_from_item(t)
+    for t in shape_codes_names_and_strategies.items()
 ]
+
 
 codes_and_shapes = one_of(codes_and_shapes_strategies)
 
@@ -556,6 +558,11 @@ def _assert_actual_matches_expected_shapes(
     for actual, expected in itertools.zip_longest(actual_shapes, expected_shapes):
         if actual is None:
             assert expected is None
+            continue
+        assert actual.shapeTypeName in (
+            "NULL",
+            shape_codes_names_and_strategies[code_ex],
+        )
         assert isinstance(
             actual, (shp.SHAPE_CLASS_FROM_SHAPETYPE[code_ex], shp.NullShape)
         )
