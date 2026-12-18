@@ -2424,10 +2424,11 @@ def test_strict_DbfWriter_wont_write_corrupt_short_file() -> None:
 
 def test_strict_ShpWriter_wont_write_corrupt_short_file() -> None:
     stream = io.BytesIO()
-    stream.write(b"9" * 300)  # Header is 100 bytes, so need more than dbf.
 
     with pytest.raises(shapefile.ShapefileException):
         w = shapefile.ShpWriter(shp=stream, strict=True)
+        stream.seek(0)
+        stream.write(b"9" * 300)  # Header is 100 bytes, so need more than dbf.
         w.shape(
             shapefile.Polygon(lines=[[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 0.0)]])
         )
@@ -2436,12 +2437,12 @@ def test_strict_ShpWriter_wont_write_corrupt_short_file() -> None:
 
 def test_strict_ShxWriter_wont_write_corrupt_short_file() -> None:
     stream = io.BytesIO()
-    stream.write(b"9" * 200)  # Header is 100 bytes, so need more than dbf.
     shp_writer = shapefile.ShpWriter(io.BytesIO())
     shp_writer.shape(shapefile.PointZ(0, 0, 0, 0, 0))
 
     with pytest.raises(shapefile.ShapefileException):
         w = shapefile.ShxWriter(shx=stream, shp_writer=shp_writer, strict=True)
+        stream.write(b"9" * 200)  # Header is 100 bytes, so need more than dbf.
         w._shx_record(100, (8 + 4 + 4 * 8) // 2)  # Content length of a PointZ
         w.close()
 
@@ -2622,3 +2623,51 @@ def test_non_strict_decode_C_or_M_field() -> None:
         shapefile._decode_C_or_M_field(b=b"abcdefghijklm", strict=False)
         == "abcdefghijklm"
     )
+
+
+def test_Field_decode_name() -> None:
+    b = b" \0 \0 \0 \0_\0"
+    with pytest.warns(shapefile.PossibleDataLoss):
+        assert shapefile.Field.decode_name(b, "utf_16_le", strict=False) == "_"
+
+
+def test_Field_from_unchecked() -> None:
+    s = "\0 \0 \0 \0 \0 "
+    with pytest.warns(shapefile.PossibleDataLoss) as emitted_warnings:
+        assert shapefile.Field.from_unchecked(s, strict=False) == shapefile.Field(
+            s.replace(" ", "_"), shapefile.FieldType.C, 50, 0
+        )
+        # Test separate warnings for ascii spaces as well as null bytes
+        assert len(emitted_warnings) == 2
+
+
+def test_Field_from_unchecked_bad_field_type() -> None:
+    with pytest.raises(shapefile.dbfFileException):
+        shapefile.Field.from_unchecked("abc", field_type="Z")
+
+
+def test_Field_repr() -> None:
+    # Test null bytes visible in name
+    s = "\0" * 10
+    assert s in repr(shapefile.Field(s, "C", 1, 0))
+
+
+def test_Array_repr() -> None:
+    N = 5
+    assert f"[{', '.join(str(i) for i in range(N))}]" == repr(
+        shapefile._Array[int]("i", range(N))
+    )
+
+
+def test_signed_area() -> None:
+    L = 3.456
+    assert shapefile.signed_area([(0, 0), (0, L), (L, L), (L, 0), (0, 0)]) == -(L**2)
+
+
+def test_rewind() -> None:
+    assert shapefile.rewind([(0, 1), (0, 2), (0, 3)]) == [(0, 3), (0, 2), (0, 1)]
+
+
+# def test_ring_contains_point() -> None:
+#     p = (0,0)
+#     ring =

@@ -589,6 +589,7 @@ class Field(NamedTuple):
             encodingErrors=encodingErrors,
         )
         if not strict:
+            # Not sure why, but preserves behaviour of v2.3.1 and earlier.
             decoded = decoded.lstrip()
         return decoded
 
