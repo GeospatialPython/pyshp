@@ -2851,6 +2851,15 @@ def test_Shape_raises_if_given_points_and_lines() -> None:
         )
 
 
+def test_Shape_raises_if_not_given_points_or_lines() -> None:
+    with pytest.raises(shapefile.ShapefileException):
+        shapefile.Shape(
+            shapeType=shapefile.MULTIPOINTM,
+            points=[],
+            lines=[],
+        )
+
+
 def test_Null_Shape_raises_if_given_points_or_lines() -> None:
     with pytest.raises(shapefile.ShapefileException):
         shapefile.Shape(shapeType=shapefile.NULL, points=L_SQUARE)

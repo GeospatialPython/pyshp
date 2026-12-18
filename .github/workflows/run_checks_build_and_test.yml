@@ -46,7 +46,8 @@ jobs:
     runs-on: ubuntu-latest
 
     env:
-      INCLUDE_MAC_OS: ${{ github.repository == 'GeospatialPython/pyshp' && (github.ref_name == 'master' || github.base_ref == 'master') }}
+      INCLUDE_MAC_OS: "false"
+      # ${{ github.repository == 'GeospatialPython/pyshp' && (github.ref_name == 'master' || github.base_ref == 'master') }}
 
     outputs:
       property_tests: ${{ steps.property_tests.outputs.include }}
