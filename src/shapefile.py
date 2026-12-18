@@ -1288,13 +1288,8 @@ class Shape:
             if not points or len(points) >= 2:
                 raise ShapefileException(
                     f"Single point Shape: {self.__class__.__name__}, shape type: {self.shapeTypeName} "
-                    "requires one or  points (and possibly a z coordinate and m value), not "
+                    "requires one point only (and possibly a z coordinate and an m value), not "
                     f"lines. Got: {points=} and {lines=}"
-                )
-            if lines:
-                raise ShapefileException(
-                    f"Single point shape: {self.__class__.__name__}, shape type: {self.shapeTypeName} "
-                    f"does not support lines. Got: {lines=}"
                 )
         elif self.shapeType in MultiPoint_shapeTypes and lines and len(lines) >= 2:
             raise ShapefileException(

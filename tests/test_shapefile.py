@@ -2787,3 +2787,50 @@ def test_organize_polygon_rings_raises_on_zero_area_ring() -> None:
 def test_Shape_raises_if_given_partTypes_and_not_multipatch() -> None:
     with pytest.raises(shapefile.ShapefileException):
         shapefile.Shape(shapeType=shapefile.POLYGON, partTypes=list(range(8)))
+
+
+def test_Shape_raises_if_given_points_and_lines() -> None:
+    with pytest.raises(shapefile.ShapefileException):
+        shapefile.Shape(
+            shapeType=shapefile.MULTIPATCH,
+            points=L_SQUARE,
+            lines=[_triangle(), CONCAVE_QUADRILATERAL],
+        )
+
+
+def test_Null_Shape_raises_if_given_points_or_lines() -> None:
+    with pytest.raises(shapefile.ShapefileException):
+        shapefile.Shape(shapeType=shapefile.NULL, points=L_SQUARE)
+
+    with pytest.raises(shapefile.ShapefileException):
+        shapefile.Shape(
+            shapeType=shapefile.NULL, lines=[_triangle(), CONCAVE_QUADRILATERAL]
+        )
+
+
+@pytest.mark.parametrize(
+    "shape_type", [shapefile.POINT, shapefile.POINTZ, shapefile.POINTM]
+)
+def test_single_Point_shapes_need_one_point_only(shape_type: int) -> None:
+
+    with pytest.raises(shapefile.ShapefileException):
+        shapefile.Shape(shapeType=shape_type, points=[(0, 0), (1, 1)])
+
+    with pytest.raises(shapefile.ShapefileException):
+        shapefile.Shape(
+            shapeType=shape_type, lines=[_triangle(), CONCAVE_QUADRILATERAL]
+        )
+
+
+@pytest.mark.parametrize(
+    "shape_type", [shapefile.MULTIPOINT, shapefile.MULTIPOINTZ, shapefile.MULTIPOINTM]
+)
+def test_MultiPoint_shapes_need_points_or_one_line_only(shape_type: int) -> None:
+
+    shapefile.Shape(shapeType=shape_type, points=[(0, 0), (1, 1)])
+    shapefile.Shape(shapeType=shape_type, lines=[L_SQUARE])
+
+    with pytest.raises(shapefile.ShapefileException):
+        shapefile.Shape(
+            shapeType=shape_type, lines=[_triangle(), CONCAVE_QUADRILATERAL]
+        )
