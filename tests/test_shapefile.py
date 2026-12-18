@@ -2615,3 +2615,10 @@ def test_encode_dbf_string_trimmed_endswith_suffix(args: Any) -> None:
                     assert num_warnings == 1
                 else:
                     assert num_warnings == 2
+
+
+def test_non_strict_decode_C_or_M_field() -> None:
+    assert (
+        shapefile._decode_C_or_M_field(b=b"abcdefghijklmn", strict=False)
+        == "abcdefghijklmn"
+    )

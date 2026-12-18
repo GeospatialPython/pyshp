@@ -12,8 +12,8 @@ The Python Shapefile Library (PyShp) reads and writes ESRI Shapefiles in pure Py
 
 - **Author**: [Joel Lawhead](https://github.com/GeospatialPython)
 - **Maintainers**: [James Parrott](https://github.com/JamesParrott) & [Karim Bahgat](https://github.com/karimbahgat)
-- **Version**: 3.2.0
-- **Date**: 14th Dec 2026
+- **Version**: 3.2.1.dev
+- **Date**: 18th Dec 2026
 - **License**: [MIT](https://github.com/GeospatialPython/pyshp/blob/master/LICENSE.TXT)
 
 ## Contents
@@ -97,6 +97,12 @@ part of your geospatial project.
 
 # Recent version Changes
 See also the Older version Changes section below
+
+## 3.2.1.dev
+### Features
+ - Shx files headers' shape type, BBox, MBox, and ZBox are now visible.
+ - Non-strict Readers warn instead of raising an exception, if Dbf
+ terminator byte missing, or if the declared file size is too big.
 
 ## 3.2.0
 ### Writing data

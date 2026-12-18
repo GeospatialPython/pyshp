@@ -1,3 +1,10 @@
+VERSION 3.2.1.dev
+2026-12-17
+	* Shx files headers' shape type, BBox, MBox, and ZBox are now visible on ShxReaders.
+	* Non-strict Readers warn instead of raising an exception, if Dbf terminator byte missing,
+	or if the declared file size is too big.
+
+
 VERSION 3.2.0
 2026-12-14
 	* Writer instances (plus Shp, Shx & DbfWriters) no longer overwrite existing files, and
