@@ -1011,7 +1011,7 @@ def ring_sample(coords: PointsT, ccw: bool = False) -> Point2D:
     )
 
 
-def ring_contains_ring(coords1: PointsT, coords2: list[PointT]) -> bool:
+def ring_contains_ring(coords1: PointsT, coords2: Iterable[PointT]) -> bool:
     """Returns True if all vertices in coords2 are fully inside coords1."""
     # Ignore Z and M values in coords2
     return all(ring_contains_point(coords1, p2[:2]) for p2 in coords2)
@@ -1288,13 +1288,8 @@ class Shape:
             if not points or len(points) >= 2:
                 raise ShapefileException(
                     f"Single point Shape: {self.__class__.__name__}, shape type: {self.shapeTypeName} "
-                    "requires one or  points (and possibly a z coordinate and m value), not "
+                    "requires one point only (and possibly a z coordinate and an m value), not "
                     f"lines. Got: {points=} and {lines=}"
-                )
-            if lines:
-                raise ShapefileException(
-                    f"Single point shape: {self.__class__.__name__}, shape type: {self.shapeTypeName} "
-                    f"does not support lines. Got: {lines=}"
                 )
         elif self.shapeType in MultiPoint_shapeTypes and lines and len(lines) >= 2:
             raise ShapefileException(
@@ -1324,7 +1319,7 @@ class Shape:
 
         # PyShp 2 API compatibility requires self.points = []
         # on NullShapes (and self.parts = []).
-        self.points: PointsT = points or default_points
+        self.points: Sequence[PointT] = points or default_points
         self.parts = _Array[int]("i", parts or default_parts)
 
         # and a dict to record any captured errors encountered in GeoJSON

@@ -14,7 +14,7 @@ import struct
 from collections.abc import Sequence
 from encodings.aliases import aliases
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 from unittest.mock import patch
 
 # third party deps
@@ -452,8 +452,61 @@ def test_empty_shape_geo_interface() -> None:
     raises an Exception.
     """
     shape = shapefile.Shape()
-    with pytest.raises(Exception):
+    with pytest.raises(shapefile.GeoJSON_Error):
         getattr(shape, "__geo_interface__")
+
+
+T = TypeVar("T")
+
+
+def _clear(seq: Sequence[T]) -> None:
+    pop = getattr(seq, "pop", None)
+    if pop is None:
+        return
+    while seq:
+        try:
+            pop()
+        except IndexError:
+            return
+
+
+def test_empty_point_geo_interface() -> None:
+    for Shape in [shapefile.Point, shapefile.PointM, shapefile.PointZ]:
+        point = Shape(x=0, y=0)
+        # Using this method to test this will not be
+        # possible if Shape becomes frozen and Point.points
+        # becomes immutable in future
+        _clear(point.points)
+        assert point.__geo_interface__ == shapefile.GeoJSONPoint(
+            type="Point", coordinates=()
+        )
+
+
+def test_empty_multipoint_geo_interface() -> None:
+    for Shape in [shapefile.MultiPoint, shapefile.MultiPointM, shapefile.MultiPointZ]:
+        multipoint = Shape(points=[(0, 0)])
+        _clear(multipoint.points)
+        assert multipoint.__geo_interface__ == shapefile.GeoJSONMultiPoint(
+            type="MultiPoint", coordinates=[]
+        )
+
+
+def test_empty_polyline_geo_interface() -> None:
+    for Shape in [shapefile.Polyline, shapefile.PolylineM, shapefile.PolylineZ]:
+        polyline = Shape(lines=[[(0, 0), (1, 1)]])
+        _clear(polyline.parts)
+        assert polyline.__geo_interface__ == shapefile.GeoJSONLineString(
+            type="LineString", coordinates=[]
+        )
+
+
+def test_empty_polygon_geo_interface() -> None:
+    for Shape in [shapefile.Polygon, shapefile.PolygonM, shapefile.PolygonZ]:
+        polygon = Shape(lines=[[(0, 0), (1, 1), (1, 0), (0, 0)]])
+        _clear(polygon.parts)
+        assert polygon.__geo_interface__ == shapefile.GeoJSONPolygon(
+            type="Polygon", coordinates=[]
+        )
 
 
 @pytest.mark.parametrize("typ,points,parts,expected", geo_interface_tests)
@@ -2679,14 +2732,18 @@ def _centroid(points: Sequence[tuple[float, float]]) -> tuple[float, float]:
     return sum(xs) / N, sum(ys) / N
 
 
-def test_triangle_ring_contains_point() -> None:
-
+def _triangle() -> list[tuple[float, float]]:
     triangle = []
     for theta_deg in [0, 120, 240]:
         theta_rad = 2 * math.pi * theta_deg / 360
         triangle.append((math.cos(theta_rad), math.sin(theta_rad)))
     triangle.append(triangle[0])
+    return triangle
 
+
+def test_triangle_ring_contains_point() -> None:
+
+    triangle = _triangle()
     assert shapefile.ring_contains_point(triangle, _centroid(triangle))
     assert shapefile.ring_contains_point(list(reversed(triangle)), _centroid(triangle))
 
@@ -2764,3 +2821,89 @@ def test_ring_sample_concave_triple_in_quad() -> None:
     assert not shapefile.ring_contains_point(
         CONCAVE_QUADRILATERAL, last_triple_centroid
     )
+
+
+def test_ring_contains_ring() -> None:
+    assert shapefile.ring_contains_ring(
+        [(-10, -10), (-10, 10), (10, 10), (10, -10), (-10, -10)], _triangle()
+    )
+    assert not shapefile.ring_contains_ring(CONCAVE_QUADRILATERAL, L_SQUARE)
+
+
+def test_organize_polygon_rings_raises_on_zero_area_ring() -> None:
+    with pytest.raises(shapefile.ShapefileException):
+        shapefile.organize_polygon_rings(
+            [L_SQUARE, [*((i, i) for i in range(5)), (0, 0)]]
+        )
+
+
+def test_Shape_raises_if_given_partTypes_and_not_multipatch() -> None:
+    with pytest.raises(shapefile.ShapefileException):
+        shapefile.Shape(shapeType=shapefile.POLYGON, partTypes=list(range(8)))
+
+
+def test_Shape_raises_if_given_points_and_lines() -> None:
+    with pytest.raises(shapefile.ShapefileException):
+        shapefile.Shape(
+            shapeType=shapefile.MULTIPATCH,
+            points=L_SQUARE,
+            lines=[_triangle(), CONCAVE_QUADRILATERAL],
+        )
+
+
+def test_Shape_raises_if_not_given_points_or_lines() -> None:
+    with pytest.raises(shapefile.ShapefileException):
+        shapefile.Shape(
+            shapeType=shapefile.MULTIPOINTM,
+            points=[],
+            lines=[],
+        )
+
+
+def test_Null_Shape_raises_if_given_points_or_lines() -> None:
+    with pytest.raises(shapefile.ShapefileException):
+        shapefile.Shape(shapeType=shapefile.NULL, points=L_SQUARE)
+
+    with pytest.raises(shapefile.ShapefileException):
+        shapefile.Shape(
+            shapeType=shapefile.NULL, lines=[_triangle(), CONCAVE_QUADRILATERAL]
+        )
+
+
+@pytest.mark.parametrize(
+    "shape_type", [shapefile.POINT, shapefile.POINTZ, shapefile.POINTM]
+)
+def test_single_Point_shapes_need_one_point_only(shape_type: int) -> None:
+
+    with pytest.raises(shapefile.ShapefileException):
+        shapefile.Shape(shapeType=shape_type, points=[(0, 0), (1, 1)])
+
+    with pytest.raises(shapefile.ShapefileException):
+        shapefile.Shape(
+            shapeType=shape_type, lines=[_triangle(), CONCAVE_QUADRILATERAL]
+        )
+
+
+@pytest.mark.parametrize(
+    "shape_type", [shapefile.MULTIPOINT, shapefile.MULTIPOINTZ, shapefile.MULTIPOINTM]
+)
+def test_MultiPoint_shapes_need_points_or_one_line_only(shape_type: int) -> None:
+
+    shapefile.Shape(shapeType=shape_type, points=[(0, 0), (1, 1)])
+    shapefile.Shape(shapeType=shape_type, lines=[L_SQUARE])
+
+    with pytest.raises(shapefile.ShapefileException):
+        shapefile.Shape(
+            shapeType=shape_type, lines=[_triangle(), CONCAVE_QUADRILATERAL]
+        )
+
+
+def test_PointM_takes_m_from_points() -> None:
+    point_m = shapefile.Shape(shapeType=shapefile.POINTM, points=[(0.0, 0, 123)])
+    assert (123,) == point_m.m
+
+
+def test_PointZ_takes_m_and_z_from_points() -> None:
+    point_z = shapefile.Shape(shapeType=shapefile.POINTZ, points=[(0.0, 0, 123, 456)])
+    assert (123,) == point_z.z
+    assert (456,) == point_z.m
