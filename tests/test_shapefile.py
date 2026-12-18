@@ -465,7 +465,7 @@ def test_expected_shape_geo_interface(
     Assert that calling __geo_interface__
     on arbitrary input Shape works as expected.
     """
-    shape = shapefile.Shape(typ, points, parts)  # type: ignore[arg-type]
+    shape = shapefile.Shape(typ, points, parts)
     geoj = shape.__geo_interface__
     assert geoj == expected
 
@@ -2659,15 +2659,58 @@ def test_Array_repr() -> None:
     )
 
 
+L = 3.456
+L_SQUARE = [(0, 0), (0, L), (L, L), (L, 0), (0, 0)]
+
+
 def test_signed_area() -> None:
-    L = 3.456
-    assert shapefile.signed_area([(0, 0), (0, L), (L, L), (L, 0), (0, 0)]) == -(L**2)
+    assert shapefile.signed_area(L_SQUARE) == -(L**2)
 
 
 def test_rewind() -> None:
     assert shapefile.rewind([(0, 1), (0, 2), (0, 3)]) == [(0, 3), (0, 2), (0, 1)]
 
 
-# def test_ring_contains_point() -> None:
-#     p = (0,0)
-#     ring =
+def test_ring_contains_point_square() -> None:
+    assert shapefile.ring_contains_point(L_SQUARE, (L / 2, L / 2))
+
+
+def _square_wave_topped_trapezium_containing_origin(
+    N: int,
+) -> list[tuple[float, float]]:
+    """To visualise:
+    pip install matplotlib, PyQt5
+
+    import matplotlib
+    matplotlib.use('QtAgg') #, 'MacOSX', 'WXAgg'
+    import matplotlib.pyplot as plt
+
+    x, y = zip(*ring)
+
+    plt.plot(x, y, marker='o')
+    plt.xlabel('X')
+    plt.ylabel('Y')
+    plt.title('Ring')
+    plt.grid(True)
+    plt.show()
+    """
+    ring: list[tuple[float, float]] = [(-2 * N - 5, -5)]
+    for i in range(-N, N):
+        ring.extend(
+            [(2 * i - 0.5, -1), (2 * i - 0.5, 1), (2 * i + 0.5, 1), (2 * i + 0.5, -1)]
+        )
+
+    ring.append((2 * N + 5, -5))
+    ring.append(ring[0])
+    return ring
+
+
+@pytest.mark.parametrize("N", range(1, 15))
+def test_ring_contains_point_square_wave_topped_trapezium(N: int) -> None:
+    origin = (0, 0)
+    point_outside = (-2 * N - 5, 0.02)
+    # Trapezium with a square wave top, containing the origin
+    ring = _square_wave_topped_trapezium_containing_origin(N)
+
+    assert shapefile.ring_contains_point(ring, origin)
+    assert not shapefile.ring_contains_point(ring, point_outside)
