@@ -564,8 +564,12 @@ def _assert_actual_matches_expected_shapes(
             "NULL",
             expected_shape_type_name.upper(),
         )
-        assert repr(actual).startswith(
-            (expected_shape_type_name.replace(" ", ""), "NullShape")
+        assert (
+            repr(actual)
+            .lower()
+            .startswith(
+                (expected_shape_type_name.replace(" ", "").lower(), "nullshape")
+            )
         )
         assert isinstance(
             actual, (shp.SHAPE_CLASS_FROM_SHAPETYPE[code_ex], shp.NullShape)

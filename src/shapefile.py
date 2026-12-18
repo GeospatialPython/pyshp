@@ -1319,7 +1319,7 @@ class Shape:
 
         # PyShp 2 API compatibility requires self.points = []
         # on NullShapes (and self.parts = []).
-        self.points: PointsT = points or default_points
+        self.points: Sequence[PointT] = points or default_points
         self.parts = _Array[int]("i", parts or default_parts)
 
         # and a dict to record any captured errors encountered in GeoJSON

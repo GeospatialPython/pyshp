@@ -14,7 +14,7 @@ import struct
 from collections.abc import Sequence
 from encodings.aliases import aliases
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 from unittest.mock import patch
 
 # third party deps
@@ -456,20 +456,56 @@ def test_empty_shape_geo_interface() -> None:
         getattr(shape, "__geo_interface__")
 
 
+T = TypeVar("T")
+
+
+def _clear(seq: Sequence[T]) -> None:
+    pop = getattr(seq, "pop", None)
+    if pop is None:
+        return
+    while seq:
+        try:
+            pop()
+        except IndexError:
+            return
+
+
 def test_empty_point_geo_interface() -> None:
-    """
-    Assert that calling __geo_interface__
-    on a Point Shape with no empty points
-    produces the form with an empty tuple (in place of Null)
-    """
     for Shape in [shapefile.Point, shapefile.PointM, shapefile.PointZ]:
         point = Shape(x=0, y=0)
         # Using this method to test this will not be
         # possible if Shape becomes frozen and Point.points
         # becomes immutable in future
-        point.points.clear()
+        _clear(point.points)
         assert point.__geo_interface__ == shapefile.GeoJSONPoint(
             type="Point", coordinates=()
+        )
+
+
+def test_empty_multipoint_geo_interface() -> None:
+    for Shape in [shapefile.MultiPoint, shapefile.MultiPointM, shapefile.MultiPointZ]:
+        multipoint = Shape(points=[(0, 0)])
+        _clear(multipoint.points)
+        assert multipoint.__geo_interface__ == shapefile.GeoJSONMultiPoint(
+            type="MultiPoint", coordinates=[]
+        )
+
+
+def test_empty_polyline_geo_interface() -> None:
+    for Shape in [shapefile.Polyline, shapefile.PolylineM, shapefile.PolylineZ]:
+        polyline = Shape(lines=[[(0, 0), (1, 1)]])
+        _clear(polyline.parts)
+        assert polyline.__geo_interface__ == shapefile.GeoJSONLineString(
+            type="LineString", coordinates=[]
+        )
+
+
+def test_empty_polygon_geo_interface() -> None:
+    for Shape in [shapefile.Polygon, shapefile.PolygonM, shapefile.PolygonZ]:
+        polygon = Shape(lines=[[(0, 0), (1, 1), (1, 0), (0, 0)]])
+        _clear(polygon.parts)
+        assert polygon.__geo_interface__ == shapefile.GeoJSONPolygon(
+            type="Polygon", coordinates=[]
         )
 
 
