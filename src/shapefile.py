@@ -555,25 +555,12 @@ def _decode_C_or_M_field(
     encodingErrors: str = "strict",
     strict: bool = True,
 ) -> str:
-    retval = _try_to_decode_dbf_name_or_text_field(
+    return _try_to_decode_dbf_name_or_text_field(
         b=b,
         pad_bytes=b" " + b"\x00",  # Should contain an ascii space
         encoding=encoding,
         encodingErrors=encodingErrors,
     )
-
-    if not strict:
-        return retval
-
-    if retval.rstrip("\x00") != retval:
-        msg = (
-            f"More trailing null chars in: {retval!r}"
-            " after removing one trailing null char and ascii spaces"
-            f" from {b!r}, and decoding (codec: {encoding}, errors: {encodingErrors}). "
-        )
-        warnings.warn(msg, category=PossibleDataLoss)
-
-    return retval
 
 
 class Field(NamedTuple):

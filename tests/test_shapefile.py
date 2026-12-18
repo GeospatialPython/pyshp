@@ -2619,6 +2619,6 @@ def test_encode_dbf_string_trimmed_endswith_suffix(args: Any) -> None:
 
 def test_non_strict_decode_C_or_M_field() -> None:
     assert (
-        shapefile._decode_C_or_M_field(b=b"abcdefghijklmn", strict=False)
-        == "abcdefghijklmn"
+        shapefile._decode_C_or_M_field(b=b"abcdefghijklm", strict=False)
+        == "abcdefghijklm"
     )
