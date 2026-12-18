@@ -1011,7 +1011,7 @@ def ring_sample(coords: PointsT, ccw: bool = False) -> Point2D:
     )
 
 
-def ring_contains_ring(coords1: PointsT, coords2: list[PointT]) -> bool:
+def ring_contains_ring(coords1: PointsT, coords2: Iterable[PointT]) -> bool:
     """Returns True if all vertices in coords2 are fully inside coords1."""
     # Ignore Z and M values in coords2
     return all(ring_contains_point(coords1, p2[:2]) for p2 in coords2)

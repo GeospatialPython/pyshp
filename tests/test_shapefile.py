@@ -2679,14 +2679,18 @@ def _centroid(points: Sequence[tuple[float, float]]) -> tuple[float, float]:
     return sum(xs) / N, sum(ys) / N
 
 
-def test_triangle_ring_contains_point() -> None:
-
+def _triangle() -> list[tuple[float, float]]:
     triangle = []
     for theta_deg in [0, 120, 240]:
         theta_rad = 2 * math.pi * theta_deg / 360
         triangle.append((math.cos(theta_rad), math.sin(theta_rad)))
     triangle.append(triangle[0])
+    return triangle
 
+
+def test_triangle_ring_contains_point() -> None:
+
+    triangle = _triangle()
     assert shapefile.ring_contains_point(triangle, _centroid(triangle))
     assert shapefile.ring_contains_point(list(reversed(triangle)), _centroid(triangle))
 
@@ -2764,3 +2768,22 @@ def test_ring_sample_concave_triple_in_quad() -> None:
     assert not shapefile.ring_contains_point(
         CONCAVE_QUADRILATERAL, last_triple_centroid
     )
+
+
+def test_ring_contains_ring() -> None:
+    assert shapefile.ring_contains_ring(
+        [(-10, -10), (-10, 10), (10, 10), (10, -10), (-10, -10)], _triangle()
+    )
+    assert not shapefile.ring_contains_ring(CONCAVE_QUADRILATERAL, L_SQUARE)
+
+
+def test_organize_polygon_rings_raises_on_zero_area_ring() -> None:
+    with pytest.raises(shapefile.ShapefileException):
+        shapefile.organize_polygon_rings(
+            [L_SQUARE, [*((i, i) for i in range(5)), (0, 0)]]
+        )
+
+
+def test_Shape_raises_if_given_partTypes_and_not_multipatch() -> None:
+    with pytest.raises(shapefile.ShapefileException):
+        shapefile.Shape(shapeType=shapefile.POLYGON, partTypes=list(range(8)))
