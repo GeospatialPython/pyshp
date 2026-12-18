@@ -7,9 +7,11 @@ import contextlib
 import datetime
 import io
 import json
+import math
 import os.path
 import shutil
 import struct
+from collections.abc import Sequence
 from encodings.aliases import aliases
 from pathlib import Path
 from typing import Any
@@ -465,7 +467,7 @@ def test_expected_shape_geo_interface(
     Assert that calling __geo_interface__
     on arbitrary input Shape works as expected.
     """
-    shape = shapefile.Shape(typ, points, parts)  # type: ignore[arg-type]
+    shape = shapefile.Shape(typ, points, parts)
     geoj = shape.__geo_interface__
     assert geoj == expected
 
@@ -2424,10 +2426,11 @@ def test_strict_DbfWriter_wont_write_corrupt_short_file() -> None:
 
 def test_strict_ShpWriter_wont_write_corrupt_short_file() -> None:
     stream = io.BytesIO()
-    stream.write(b"9" * 300)  # Header is 100 bytes, so need more than dbf.
 
     with pytest.raises(shapefile.ShapefileException):
         w = shapefile.ShpWriter(shp=stream, strict=True)
+        stream.seek(0)
+        stream.write(b"9" * 300)  # Header is 100 bytes, so need more than dbf.
         w.shape(
             shapefile.Polygon(lines=[[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 0.0)]])
         )
@@ -2436,12 +2439,12 @@ def test_strict_ShpWriter_wont_write_corrupt_short_file() -> None:
 
 def test_strict_ShxWriter_wont_write_corrupt_short_file() -> None:
     stream = io.BytesIO()
-    stream.write(b"9" * 200)  # Header is 100 bytes, so need more than dbf.
     shp_writer = shapefile.ShpWriter(io.BytesIO())
     shp_writer.shape(shapefile.PointZ(0, 0, 0, 0, 0))
 
     with pytest.raises(shapefile.ShapefileException):
         w = shapefile.ShxWriter(shx=stream, shp_writer=shp_writer, strict=True)
+        stream.write(b"9" * 200)  # Header is 100 bytes, so need more than dbf.
         w._shx_record(100, (8 + 4 + 4 * 8) // 2)  # Content length of a PointZ
         w.close()
 
@@ -2615,3 +2618,149 @@ def test_encode_dbf_string_trimmed_endswith_suffix(args: Any) -> None:
                     assert num_warnings == 1
                 else:
                     assert num_warnings == 2
+
+
+def test_non_strict_decode_C_or_M_field() -> None:
+    assert (
+        shapefile._decode_C_or_M_field(b=b"abcdefghijklm", strict=False)
+        == "abcdefghijklm"
+    )
+
+
+def test_Field_decode_name() -> None:
+    b = b" \0 \0 \0 \0_\0"
+    with pytest.warns(shapefile.PossibleDataLoss):
+        assert shapefile.Field.decode_name(b, "utf_16_le", strict=False) == "_"
+
+
+def test_Field_from_unchecked() -> None:
+    s = "\0 \0 \0 \0 \0 "
+    with pytest.warns(shapefile.PossibleDataLoss) as emitted_warnings:
+        assert shapefile.Field.from_unchecked(s, strict=False) == shapefile.Field(
+            s.replace(" ", "_"), shapefile.FieldType.C, 50, 0
+        )
+        # Test separate warnings for ascii spaces as well as null bytes
+        assert len(emitted_warnings) == 2
+
+
+def test_Field_from_unchecked_bad_field_type() -> None:
+    with pytest.raises(shapefile.dbfFileException):
+        shapefile.Field.from_unchecked("abc", field_type="Z")
+
+
+def test_Field_repr() -> None:
+    # Test null bytes visible in name
+    s = "\0" * 10
+    assert s in repr(shapefile.Field(s, "C", 1, 0))
+
+
+def test_Array_repr() -> None:
+    N = 5
+    assert f"[{', '.join(str(i) for i in range(N))}]" == repr(
+        shapefile._Array[int]("i", range(N))
+    )
+
+
+L = 3.456
+L_SQUARE = [(0, 0), (0, L), (L, L), (L, 0), (0, 0)]
+
+
+def test_signed_area() -> None:
+    assert shapefile.signed_area(L_SQUARE) == -(L**2)
+
+
+def test_rewind() -> None:
+    assert shapefile.rewind([(0, 1), (0, 2), (0, 3)]) == [(0, 3), (0, 2), (0, 1)]
+
+
+def _centroid(points: Sequence[tuple[float, float]]) -> tuple[float, float]:
+    xs, ys = zip(*points)
+    N = len(points)
+    return sum(xs) / N, sum(ys) / N
+
+
+def test_triangle_ring_contains_point() -> None:
+
+    triangle = []
+    for theta_deg in [0, 120, 240]:
+        theta_rad = 2 * math.pi * theta_deg / 360
+        triangle.append((math.cos(theta_rad), math.sin(theta_rad)))
+    triangle.append(triangle[0])
+
+    assert shapefile.ring_contains_point(triangle, _centroid(triangle))
+    assert shapefile.ring_contains_point(list(reversed(triangle)), _centroid(triangle))
+
+
+def test_square_ring_contains_point() -> None:
+    assert shapefile.ring_contains_point(L_SQUARE, (L / 2, L / 2))
+
+
+def _square_wave_topped_trapezium_containing_origin(
+    N: int,
+) -> list[tuple[float, float]]:
+    """To visualise:
+    pip install matplotlib, PyQt5
+
+    import matplotlib
+    matplotlib.use('QtAgg') #, 'MacOSX', 'WXAgg'
+    import matplotlib.pyplot as plt
+
+    x, y = zip(*ring)
+
+    plt.plot(x, y, marker='o')
+    plt.xlabel('X')
+    plt.ylabel('Y')
+    plt.title('Ring')
+    plt.grid(True)
+    plt.show()
+    """
+    ring: list[tuple[float, float]] = [(-2 * N - 5, -5)]
+    for i in range(-N, N):
+        ring.extend(
+            [(2 * i - 0.5, -1), (2 * i - 0.5, 1), (2 * i + 0.5, 1), (2 * i + 0.5, -1)]
+        )
+
+    ring.append((2 * N + 5, -5))
+    ring.append(ring[0])
+    return ring
+
+
+@pytest.mark.parametrize("N", range(1, 15))
+def test_ring_contains_point_square_wave_topped_trapezium(N: int) -> None:
+    origin = (0, 0)
+    point_outside = (-2 * N - 5, 0.02)
+    # Trapezium with a square wave top, containing the origin
+    ring = _square_wave_topped_trapezium_containing_origin(N)
+
+    assert shapefile.ring_contains_point(ring, origin)
+    assert not shapefile.ring_contains_point(ring, point_outside)
+
+
+def test_ring_sample_square_wrong_orientation() -> None:
+    with pytest.raises(shapefile.RingSamplingError):
+        shapefile.ring_sample(L_SQUARE, ccw=True)
+
+
+CONCAVE_QUADRILATERAL = [(1.0, 0.5), (0, 2), (0, 0), (2, 0)]
+LAST_TRIPLE = [
+    CONCAVE_QUADRILATERAL[-1],
+    *CONCAVE_QUADRILATERAL[:2],
+    CONCAVE_QUADRILATERAL[-1],
+]
+
+
+def test_ring_sample_concave_quad() -> None:
+    with pytest.raises(shapefile.RingSamplingError):
+        shapefile.ring_sample(CONCAVE_QUADRILATERAL)
+    shapefile.ring_sample(CONCAVE_QUADRILATERAL, ccw=True)
+
+
+def test_ring_sample_concave_triple_in_quad() -> None:
+    # assert sample point taken from the concave part,
+    # the only triple with clockwise orientation
+    last_triple_centroid = shapefile.ring_sample(LAST_TRIPLE, ccw=False)
+    assert last_triple_centroid == _centroid(LAST_TRIPLE[:-1])
+
+    assert not shapefile.ring_contains_point(
+        CONCAVE_QUADRILATERAL, last_triple_centroid
+    )

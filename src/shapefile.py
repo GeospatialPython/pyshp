@@ -8,7 +8,7 @@ Compatible with Python versions >=3.10
 
 from __future__ import annotations
 
-__version__ = "3.2.0"
+__version__ = "3.2.1.dev"
 
 import array
 import collections
@@ -129,7 +129,7 @@ Coord = Point2D | Point3D
 Coords = list[Coord]
 
 PointT = Point2D | PointMT | PointZT
-PointsT = list[PointT]
+PointsT = Sequence[PointT]
 
 
 class BBox(NamedTuple):
@@ -555,25 +555,12 @@ def _decode_C_or_M_field(
     encodingErrors: str = "strict",
     strict: bool = True,
 ) -> str:
-    retval = _try_to_decode_dbf_name_or_text_field(
+    return _try_to_decode_dbf_name_or_text_field(
         b=b,
         pad_bytes=b" " + b"\x00",  # Should contain an ascii space
         encoding=encoding,
         encodingErrors=encodingErrors,
     )
-
-    if not strict:
-        return retval
-
-    if retval.rstrip("\x00") != retval:
-        msg = (
-            f"More trailing null chars in: {retval!r}"
-            " after removing one trailing null char and ascii spaces"
-            f" from {b!r}, and decoding (codec: {encoding}, errors: {encodingErrors}). "
-        )
-        warnings.warn(msg, category=PossibleDataLoss)
-
-    return retval
 
 
 class Field(NamedTuple):
@@ -602,6 +589,7 @@ class Field(NamedTuple):
             encodingErrors=encodingErrors,
         )
         if not strict:
+            # Not sure why, but preserves behaviour of v2.3.1 and earlier.
             decoded = decoded.lstrip()
         return decoded
 
@@ -781,19 +769,19 @@ class GeoJSONLineString(TypedDict):
 
 class GeoJSONMultiLineString(TypedDict):
     type: Literal["MultiLineString"]
-    coordinates: list[PointsT]
+    coordinates: Sequence[PointsT]
 
 
 class GeoJSONPolygon(TypedDict):
     type: Literal["Polygon"]
     # Other requirements for Polygon not enforced by type checker
     # https://datatracker.ietf.org/doc/html/rfc7946#section-3.1.6
-    coordinates: list[PointsT]
+    coordinates: Sequence[PointsT]
 
 
 class GeoJSONMultiPolygon(TypedDict):
     type: Literal["MultiPolygon"]
-    coordinates: list[list[PointsT]]
+    coordinates: Sequence[Sequence[PointsT]]
 
 
 GeoJSONHomogeneousGeometryObject = (
@@ -818,7 +806,7 @@ GEOJSON_TO_SHAPETYPE: dict[str, int] = {
 
 class GeoJSONGeometryCollection(TypedDict):
     type: Literal["GeometryCollection"]
-    geometries: list[GeoJSONHomogeneousGeometryObject]
+    geometries: Sequence[GeoJSONHomogeneousGeometryObject]
 
 
 # RFC7946 3.1
@@ -1183,14 +1171,14 @@ def _z_from_point(point: PointT) -> float:
 
 
 def _with_polygon_rings_closed(
-    parts: Iterable[PointsT],
+    parts: Sequence[PointsT],
 ) -> list[PointsT]:
-    return [part if part[0] == part[-1] else part + [part[0]] for part in parts]
+    return [part if part[0] == part[-1] else [*part, part[0]] for part in parts]
 
 
 def _points_and_part_indices(
     parts: list[PointsT],
-) -> tuple[PointsT, list[int]]:
+) -> tuple[list[PointT], list[int]]:
     # Intended for Union[Polyline, Polygon, MultiPoint, MultiPatch]
     """From a list of parts (each part a list of points) return
     a flattened list of points, and a list of indexes into that
@@ -1201,7 +1189,7 @@ def _points_and_part_indices(
     a part): (poly)lines, polygons, and multipatchs.
     """
     part_indexes: list[int] = []
-    points: PointsT = []
+    points: list[PointT] = []
 
     for part in parts:
         # set part index position
