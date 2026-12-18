@@ -559,9 +559,13 @@ def _assert_actual_matches_expected_shapes(
         if actual is None:
             assert expected is None
             continue
+        expected_shape_type_name = shape_codes_names_and_strategies[code_ex][0]
         assert actual.shapeTypeName in (
             "NULL",
-            shape_codes_names_and_strategies[code_ex],
+            expected_shape_type_name.upper(),
+        )
+        assert repr(actual).startswith(
+            (expected_shape_type_name.replace(" ", ""), "NullShape")
         )
         assert isinstance(
             actual, (shp.SHAPE_CLASS_FROM_SHAPETYPE[code_ex], shp.NullShape)

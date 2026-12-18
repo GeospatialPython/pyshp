@@ -452,8 +452,25 @@ def test_empty_shape_geo_interface() -> None:
     raises an Exception.
     """
     shape = shapefile.Shape()
-    with pytest.raises(Exception):
+    with pytest.raises(shapefile.GeoJSON_Error):
         getattr(shape, "__geo_interface__")
+
+
+def test_empty_point_geo_interface() -> None:
+    """
+    Assert that calling __geo_interface__
+    on a Point Shape with no empty points
+    produces the form with an empty tuple (in place of Null)
+    """
+    for Shape in [shapefile.Point, shapefile.PointM, shapefile.PointZ]:
+        point = Shape(x=0, y=0)
+        # Using this method to test this will not be
+        # possible if Shape becomes frozen and Point.points
+        # becomes immutable in future
+        point.points.clear()
+        assert point.__geo_interface__ == shapefile.GeoJSONPoint(
+            type="Point", coordinates=()
+        )
 
 
 @pytest.mark.parametrize("typ,points,parts,expected", geo_interface_tests)
