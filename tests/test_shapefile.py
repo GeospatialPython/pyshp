@@ -7,9 +7,11 @@ import contextlib
 import datetime
 import io
 import json
+import math
 import os.path
 import shutil
 import struct
+from collections.abc import Sequence
 from encodings.aliases import aliases
 from pathlib import Path
 from typing import Any
@@ -2671,7 +2673,25 @@ def test_rewind() -> None:
     assert shapefile.rewind([(0, 1), (0, 2), (0, 3)]) == [(0, 3), (0, 2), (0, 1)]
 
 
-def test_ring_contains_point_square() -> None:
+def _centroid(points: Sequence[tuple[float, float]]) -> tuple[float, float]:
+    xs, ys = zip(*points)
+    N = len(points)
+    return sum(xs) / N, sum(ys) / N
+
+
+def test_triangle_ring_contains_point() -> None:
+
+    triangle = []
+    for theta_deg in [0, 120, 240]:
+        theta_rad = 2 * math.pi * theta_deg / 360
+        triangle.append((math.cos(theta_rad), math.sin(theta_rad)))
+    triangle.append(triangle[0])
+
+    assert shapefile.ring_contains_point(triangle, _centroid(triangle))
+    assert shapefile.ring_contains_point(list(reversed(triangle)), _centroid(triangle))
+
+
+def test_square_ring_contains_point() -> None:
     assert shapefile.ring_contains_point(L_SQUARE, (L / 2, L / 2))
 
 
@@ -2714,3 +2734,33 @@ def test_ring_contains_point_square_wave_topped_trapezium(N: int) -> None:
 
     assert shapefile.ring_contains_point(ring, origin)
     assert not shapefile.ring_contains_point(ring, point_outside)
+
+
+def test_ring_sample_square_wrong_orientation() -> None:
+    with pytest.raises(shapefile.RingSamplingError):
+        shapefile.ring_sample(L_SQUARE, ccw=True)
+
+
+CONCAVE_QUADRILATERAL = [(1.0, 0.5), (0, 2), (0, 0), (2, 0)]
+LAST_TRIPLE = [
+    CONCAVE_QUADRILATERAL[-1],
+    *CONCAVE_QUADRILATERAL[:2],
+    CONCAVE_QUADRILATERAL[-1],
+]
+
+
+def test_ring_sample_concave_quad() -> None:
+    with pytest.raises(shapefile.RingSamplingError):
+        shapefile.ring_sample(CONCAVE_QUADRILATERAL)
+    shapefile.ring_sample(CONCAVE_QUADRILATERAL, ccw=True)
+
+
+def test_ring_sample_concave_triple_in_quad() -> None:
+    # assert sample point taken from the concave part,
+    # the only triple with clockwise orientation
+    last_triple_centroid = shapefile.ring_sample(LAST_TRIPLE, ccw=False)
+    assert last_triple_centroid == _centroid(LAST_TRIPLE[:-1])
+
+    assert not shapefile.ring_contains_point(
+        CONCAVE_QUADRILATERAL, last_triple_centroid
+    )
