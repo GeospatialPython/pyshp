@@ -3,6 +3,7 @@ This module tests the functionality of shapefile.py.
 """
 
 import codecs
+import collections
 import contextlib
 import datetime
 import io
@@ -525,26 +526,46 @@ def test_expected_shape_geo_interface(
     assert geoj == expected
 
 
-@pytest.mark.parametrize("typ,points,parts,geoj", geo_interface_tests[:6])
-def test_shapes_from_geojson_equals_expecteds(
+@pytest.mark.parametrize("typ,points,parts,geoj", geo_interface_tests)
+def test_shapes_from_geojson_equals_normal(
     typ: int,
     points: list[tuple[float, float]],
     parts: list[int],
     geoj: shapefile.GeoJSONHomogeneousGeometryObject,
 ) -> None:
 
-    expected = shapefile.Shape(typ, points, parts)
+    normal = shapefile.Shape(typ, points, parts)
     actual = shapefile.Shape._from_geojson(geoj)
-    assert actual.shapeType == expected.shapeType
-    assert actual.points_3D == expected.points_3D
-    assert actual.parts == expected.parts
-    assert actual.oid == expected.oid
+    assert actual.shapeType == normal.shapeType
+    assert actual.oid == normal.oid
     for attr_name in ["m", "z", "bbox", "zbox", "mbox"]:
-        attr = getattr(expected, attr_name, None)
+        attr = getattr(normal, attr_name, None)
         if attr is not None:
             assert getattr(actual, attr_name, None) == attr, (
                 f"{actual}'s .{attr_name} != {attr}"
             )
+    if typ == shapefile.POLYGON:
+        # Use a Counter, as unlike for GeoJSON, for Shapefile Polygons:
+        # "The order of rings in the points array is not significant." (p9)
+        # Note: _from_geojson calls rewind(ext_or_hole) e.g. on orphan_holes
+        actual_lines_counts = collections.Counter(
+            tuple(ring) for ring in actual.polylines_2D
+        )
+        normal_lines_counts = collections.Counter(
+            tuple(ring) for ring in normal.polylines_2D
+        )
+        d_1 = actual_lines_counts - normal_lines_counts
+        d_2 = normal_lines_counts - actual_lines_counts
+        for diff_1, diff_2 in [(d_1, d_2), (d_2, d_1)]:
+            for line, freq in diff_1.items():
+                reversed_ = tuple(reversed(line))
+                # This could fail if a ring and
+                # its reverse are both in the test data
+                # with different multiplicities
+                assert diff_2[reversed_] == freq
+        return
+    assert actual.points_3D == normal.points_3D
+    assert actual.parts == normal.parts
 
 
 def test_reader_geo_interface() -> None:
