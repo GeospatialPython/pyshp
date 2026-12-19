@@ -103,6 +103,9 @@ See also the Older version Changes section below
  - Shx files headers' shape type, BBox, MBox, and ZBox are now visible.
  - Non-strict Readers warn instead of raising an exception, if Dbf
  terminator byte missing, or if the declared file size is too big.
+ - Polylines, Polygons, now make visible lines, lines_2D and lines_3D generators.
+### Fixes
+ - Some bugs in Shapefile._from_geojson fixed.  It now processes the test GeoJSON data.
 
 ## 3.2.0
 ### Writing data
@@ -327,13 +330,14 @@ shapeType Point do not have a bounding box 'bbox'.
 	...         name
 	'bbox'
 	'from_byte_stream'
+	'lines'
+	'lines_2D'
+	'lines_3D'
 	'oid'
 	'parts'
 	'points'
 	'points_2D'
 	'points_3D'
-	'polylines_2D'
-	'polylines_3D'
 	'record_number'
 	'shapeType'
 	'shapeTypeName'

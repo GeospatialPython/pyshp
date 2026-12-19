@@ -549,10 +549,10 @@ def test_shapes_from_geojson_equals_normal(
         # "The order of rings in the points array is not significant." (p9)
         # Note: _from_geojson calls rewind(ext_or_hole) e.g. on orphan_holes
         actual_lines_counts = collections.Counter(
-            tuple(ring) for ring in actual.polylines_2D
+            tuple(ring) for ring in actual.lines_2D
         )
         normal_lines_counts = collections.Counter(
-            tuple(ring) for ring in normal.polylines_2D
+            tuple(ring) for ring in normal.lines_2D
         )
         d_1 = actual_lines_counts - normal_lines_counts
         d_2 = normal_lines_counts - actual_lines_counts
@@ -571,6 +571,15 @@ def test_shapes_from_geojson_equals_normal(
 def test_Shapes_from_geojson_raises_on_junk() -> None:
     with pytest.raises(shapefile.GeoJSON_Error):
         shapefile.Shape._from_geojson({"type": "not a valid type"})  # type: ignore[arg-type]
+
+
+def test_Null_Shape_from_geojson() -> None:
+    actuals = [
+        shapefile.Shape._from_geojson({"type": "Null"}),  # type: ignore[arg-type]
+        shapefile.Shape._from_geojson({"type": "Point", "coordinates": ()}),
+    ]
+    for actual in actuals:
+        assert isinstance(actual, shapefile.NullShape)
 
 
 def test_reader_geo_interface() -> None:
@@ -2967,9 +2976,9 @@ def test_basic_Shape_repr() -> None:
     assert s.endswith("POLYLINEM")
 
 
-def test_polylines_3D() -> None:
+def test_Shape_lines_3D() -> None:
     polylinez = shapefile.PolylineZ(lines=[[point + (789.0,) for point in L_SQUARE]])
-    lines = polylinez.polylines_3D
+    lines = polylinez.lines_3D
     line = next(lines)
     for point, (x, y, z) in zip(L_SQUARE, line):
         assert (x, y) == point
