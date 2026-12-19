@@ -523,6 +523,7 @@ shape_codes_names_and_strategies = {
     31: ("MultiPatch", multipatch),
 }
 
+
 ShapeT = TypeVar("ShapeT", bound=shp.Shape)
 
 

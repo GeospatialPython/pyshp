@@ -129,6 +129,7 @@ Coord = Point2D | Point3D
 Coords = list[Coord]
 
 PointT = Point2D | PointMT | PointZT
+PointTVar = TypeVar("PointTVar", Point2D, Point3D, PointMT, PointZT)
 PointsT = Sequence[PointT]
 
 
@@ -1385,6 +1386,21 @@ class Shape:
             return [(x, y, _z_from_point((x, y))) for (x, y, *_rest) in self.points]
         return [(x, y, z) for (x, y, *_rest), z in zip(self.points, zs)]
 
+    def _polylines(self, points: Sequence[PointTVar]) -> Iterator[list[PointTVar]]:
+        for start, end in itertools.pairwise(
+            itertools.chain(self.parts, [len(points)])
+        ):
+            # extract the points that make up the line
+            yield list(points[start:end])
+
+    @property
+    def polylines_3D(self) -> Iterator[list[Point3D]]:
+        return self._polylines(self.points_3D)
+
+    @property
+    def polylines_2D(self) -> Iterator[list[Point2D]]:
+        return self._polylines(self.points_2D)
+
     def __repr__(self) -> str:
         class_name = self.__class__.__name__
         if class_name == "Shape":
@@ -1477,17 +1493,7 @@ class Shape:
                 return {"type": "Polygon", "coordinates": []}
 
             # get all polygon rings
-            rings = []
-            for i, start in enumerate(self.parts):
-                # get indexes of start and end points of the ring
-                try:
-                    end = self.parts[i + 1]
-                except IndexError:
-                    end = len(self.points)
-
-                # extract the points that make up the ring
-                ring = list(self.points[start:end])
-                rings.append(ring)
+            rings = list(self.polylines_2D)
 
             # organize rings into list of polygons, where each polygon is defined as list of rings.
             # the first ring is the exterior and any remaining rings are holes (same as GeoJSON).
@@ -1529,22 +1535,26 @@ still included but were encoded as GeoJSON exterior rings instead of holes."
 
     @staticmethod
     def _from_geojson(geoj: GeoJSONHomogeneousGeometryObject) -> Shape:
-
+        """This method contains lots of repeated look ups to the same
+        values in geoj.
+        This is to allow mypy to narrow the type of geoj to a specific
+        GeoJSON TypedDict.
+        """
         shapeType = GEOJSON_TO_SHAPETYPE.get(geoj["type"], None)
         if shapeType is None:
             raise GeoJSON_Error(
                 f"Cannot create Shape from GeoJSON type '{geoj['type']}'"
             )
-        if shapeType == NULL or (geoj["type"] == "Point" and geoj["coordinates"] == ()):
+
+        if shapeType == NULL or geoj["coordinates"] == ():
             return NullShape()
 
+        # set points and parts
         points: PointsT
         parts: list[int]
-
-        # set points and parts
-        if geoj["type"] == "Point" and isinstance(geoj["coordinates"], list):
+        if geoj["type"] == "Point" and geoj["coordinates"]:
             points = [geoj["coordinates"]]
-            parts = [0]
+            parts = []
         elif geoj["type"] == "MultiPoint" or geoj["type"] == "LineString":
             points = geoj["coordinates"]
             parts = [0]

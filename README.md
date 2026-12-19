@@ -332,6 +332,8 @@ shapeType Point do not have a bounding box 'bbox'.
 	'points'
 	'points_2D'
 	'points_3D'
+	'polylines_2D'
+	'polylines_3D'
 	'record_number'
 	'shapeType'
 	'shapeTypeName'
