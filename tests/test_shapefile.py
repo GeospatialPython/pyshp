@@ -445,6 +445,82 @@ geo_interface_tests = [
     ),
 ]
 
+geojson_misorientation_tests = [
+    (
+        shapefile.POLYGON,  # single polygon with hole, points in wrong order
+        [
+            (2, 2),
+            (2, 4),
+            (4, 4),
+            (4, 2),
+            (2, 2),  # hole 1
+            (1, 1),
+            (9, 1),
+            (9, 9),
+            (1, 9),
+            (1, 1),  # exterior
+        ],
+        [0, 5],
+        {
+            "type": "Polygon",
+            "coordinates": [
+                [(1, 1), (1, 9), (9, 9), (9, 1), (1, 1)],  # exterior
+                [(2, 2), (2, 4), (4, 4), (4, 2), (2, 2)],  # hole 1
+            ],
+        },
+    ),
+    (
+        shapefile.POLYGON,  # Just an orphaned hole.  Should get reversed in _from_geojson
+        [
+            (95, 95),
+            (97, 95),
+            (97, 97),
+            (95, 97),
+            (95, 95),
+        ],
+        [0],
+        {
+            "type": "Polygon",
+            "coordinates": [
+                [(95, 95), (97, 95), (97, 97), (95, 97), (95, 95)],  # exterior
+            ],
+        },
+    ),
+    (
+        shapefile.POLYGON,  # multi polygon, exterior and hole with wrong orientation (be nice and interpret as such), should raise warning
+        [
+            (1, 1),
+            (9, 1),
+            (9, 9),
+            (1, 9),
+            (1, 1),  # exterior with hole-orientation
+            (2, 2),
+            (2, 4),
+            (4, 4),
+            (4, 2),
+            (2, 2),  # hole with exterior-orientation
+            (11, 11),
+            (11, 19),
+            (19, 19),
+            (19, 11),
+            (11, 11),  # exterior
+        ],
+        [0, 5, 5 + 5],
+        {
+            "type": "MultiPolygon",
+            "coordinates": [
+                [  # poly 1
+                    [(1, 1), (9, 1), (9, 9), (1, 9), (1, 1)],  # ext
+                    [(2, 2), (2, 4), (4, 4), (4, 2), (2, 2)],  # hole 1
+                ],
+                [  # poly 2
+                    [(11, 11), (11, 19), (19, 19), (19, 11), (11, 11)],
+                ],
+            ],
+        },
+    ),
+]
+
 
 def test_empty_shape_geo_interface() -> None:
     """
@@ -526,7 +602,10 @@ def test_expected_shape_geo_interface(
     assert geoj == expected
 
 
-@pytest.mark.parametrize("typ,points,parts,geoj", geo_interface_tests)
+@pytest.mark.parametrize(
+    "typ,points,parts,geoj",
+    geo_interface_tests + geojson_misorientation_tests,  # type: ignore[operator]
+)
 def test_shapes_from_geojson_equals_normal(
     typ: int,
     points: list[tuple[float, float]],
@@ -549,10 +628,10 @@ def test_shapes_from_geojson_equals_normal(
         # "The order of rings in the points array is not significant." (p9)
         # Note: _from_geojson calls rewind(ext_or_hole) e.g. on orphan_holes
         actual_lines_counts = collections.Counter(
-            tuple(ring) for ring in actual.polylines_2D
+            tuple(ring) for ring in actual.lines_2D
         )
         normal_lines_counts = collections.Counter(
-            tuple(ring) for ring in normal.polylines_2D
+            tuple(ring) for ring in normal.lines_2D
         )
         d_1 = actual_lines_counts - normal_lines_counts
         d_2 = normal_lines_counts - actual_lines_counts
@@ -566,6 +645,20 @@ def test_shapes_from_geojson_equals_normal(
         return
     assert actual.points_3D == normal.points_3D
     assert actual.parts == normal.parts
+
+
+def test_Shapes_from_geojson_raises_on_junk() -> None:
+    with pytest.raises(shapefile.GeoJSON_Error):
+        shapefile.Shape._from_geojson({"type": "not a valid type"})  # type: ignore[arg-type]
+
+
+def test_Null_Shape_from_geojson() -> None:
+    actuals = [
+        shapefile.Shape._from_geojson({"type": "Null"}),  # type: ignore[arg-type]
+        shapefile.Shape._from_geojson({"type": "Point", "coordinates": ()}),
+    ]
+    for actual in actuals:
+        assert isinstance(actual, shapefile.NullShape)
 
 
 def test_reader_geo_interface() -> None:
@@ -2960,3 +3053,14 @@ def test_basic_Shape_repr() -> None:
     assert s.startswith("Shape")
     assert "123" in s
     assert s.endswith("POLYLINEM")
+
+
+def test_Shape_lines_3D() -> None:
+    polylinez = shapefile.PolylineZ(lines=[[point + (789.0,) for point in L_SQUARE]])
+    lines = polylinez.lines_3D
+    line = next(lines)
+    for point, (x, y, z) in zip(L_SQUARE, line):
+        assert (x, y) == point
+        assert z == 789.0
+    with pytest.raises(StopIteration):
+        next(lines)

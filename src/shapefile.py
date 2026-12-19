@@ -129,7 +129,7 @@ Coord = Point2D | Point3D
 Coords = list[Coord]
 
 PointT = Point2D | PointMT | PointZT
-PointTVar = TypeVar("PointTVar", Point2D, Point3D, PointMT, PointZT)
+PointTVar = TypeVar("PointTVar", bound=PointT)
 PointsT = Sequence[PointT]
 
 
@@ -1386,20 +1386,23 @@ class Shape:
             return [(x, y, _z_from_point((x, y))) for (x, y, *_rest) in self.points]
         return [(x, y, z) for (x, y, *_rest), z in zip(self.points, zs)]
 
-    def _polylines(self, points: Sequence[PointTVar]) -> Iterator[list[PointTVar]]:
+    def _lines(self, points: Sequence[PointTVar]) -> Iterator[list[PointTVar]]:
         for start, end in itertools.pairwise(
             itertools.chain(self.parts, [len(points)])
         ):
-            # extract the points that make up the line
             yield list(points[start:end])
 
     @property
-    def polylines_3D(self) -> Iterator[list[Point3D]]:
-        return self._polylines(self.points_3D)
+    def lines(self) -> Iterator[list[PointT]]:
+        return self._lines(self.points)
 
     @property
-    def polylines_2D(self) -> Iterator[list[Point2D]]:
-        return self._polylines(self.points_2D)
+    def lines_2D(self) -> Iterator[list[Point2D]]:
+        return self._lines(self.points_2D)
+
+    @property
+    def lines_3D(self) -> Iterator[list[Point3D]]:
+        return self._lines(self.points_3D)
 
     def __repr__(self) -> str:
         class_name = self.__class__.__name__
@@ -1493,7 +1496,7 @@ class Shape:
                 return {"type": "Polygon", "coordinates": []}
 
             # get all polygon rings
-            rings = list(self.polylines_2D)
+            rings = list(self.lines_2D)
 
             # organize rings into list of polygons, where each polygon is defined as list of rings.
             # the first ring is the exterior and any remaining rings are holes (same as GeoJSON).

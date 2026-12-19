@@ -1,4 +1,7 @@
 VERSION 3.2.1.dev
+2026-12-19
+	* Polylines, Polygons, now make visible lines, lines_2D and lines_3D generators.
+	* Some bugs in Shapefile._from_geojson fixed.  It now processes the test GeoJSON data.
 2026-12-17
 	* Shx files headers' shape type, BBox, MBox, and ZBox are now visible on ShxReaders.
 	* Non-strict Readers warn instead of raising an exception, if Dbf terminator byte missing,
