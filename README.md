@@ -327,6 +327,8 @@ shapeType Point do not have a bounding box 'bbox'.
 	...         name
 	'bbox'
 	'from_byte_stream'
+	'lines_2D'
+	'lines_3D'
 	'oid'
 	'parts'
 	'points'
