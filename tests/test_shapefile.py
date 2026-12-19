@@ -525,6 +525,28 @@ def test_expected_shape_geo_interface(
     assert geoj == expected
 
 
+@pytest.mark.parametrize("typ,points,parts,geoj", geo_interface_tests[:6])
+def test_shapes_from_geojson_equals_expecteds(
+    typ: int,
+    points: list[tuple[float, float]],
+    parts: list[int],
+    geoj: shapefile.GeoJSONHomogeneousGeometryObject,
+) -> None:
+
+    expected = shapefile.Shape(typ, points, parts)
+    actual = shapefile.Shape._from_geojson(geoj)
+    assert actual.shapeType == expected.shapeType
+    assert actual.points_3D == expected.points_3D
+    assert actual.parts == expected.parts
+    assert actual.oid == expected.oid
+    for attr_name in ["m", "z", "bbox", "zbox", "mbox"]:
+        attr = getattr(expected, attr_name, None)
+        if attr is not None:
+            assert getattr(actual, attr_name, None) == attr, (
+                f"{actual}'s .{attr_name} != {attr}"
+            )
+
+
 def test_reader_geo_interface() -> None:
     with shapefile.Reader(f"{shapefiles_dir.as_posix()}/blockgroups") as r:
         geoj = r.__geo_interface__

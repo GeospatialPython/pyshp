@@ -1529,22 +1529,26 @@ still included but were encoded as GeoJSON exterior rings instead of holes."
 
     @staticmethod
     def _from_geojson(geoj: GeoJSONHomogeneousGeometryObject) -> Shape:
-
+        """This method contains lots of repeated look ups to the same
+        values in geoj.
+        This is to allow mypy to narrow the type of geoj to a specific
+        GeoJSON TypedDict.
+        """
         shapeType = GEOJSON_TO_SHAPETYPE.get(geoj["type"], None)
         if shapeType is None:
             raise GeoJSON_Error(
                 f"Cannot create Shape from GeoJSON type '{geoj['type']}'"
             )
-        if shapeType == NULL or (geoj["type"] == "Point" and geoj["coordinates"] == ()):
+
+        if shapeType == NULL or geoj["coordinates"] == ():
             return NullShape()
 
+        # set points and parts
         points: PointsT
         parts: list[int]
-
-        # set points and parts
-        if geoj["type"] == "Point" and isinstance(geoj["coordinates"], list):
+        if geoj["type"] == "Point" and geoj["coordinates"]:
             points = [geoj["coordinates"]]
-            parts = [0]
+            parts = []
         elif geoj["type"] == "MultiPoint" or geoj["type"] == "LineString":
             points = geoj["coordinates"]
             parts = [0]
