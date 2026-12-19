@@ -2907,3 +2907,13 @@ def test_PointZ_takes_m_and_z_from_points() -> None:
     point_z = shapefile.Shape(shapeType=shapefile.POINTZ, points=[(0.0, 0, 123, 456)])
     assert (123,) == point_z.z
     assert (456,) == point_z.m
+
+
+def test_basic_Shape_repr() -> None:
+    polylinem = shapefile.Shape(
+        shapeType=shapefile.POLYLINEM, lines=[L_SQUARE], oid=123
+    )
+    s = repr(polylinem)
+    assert s.startswith("Shape")
+    assert "123" in s
+    assert s.endswith("POLYLINEM")
