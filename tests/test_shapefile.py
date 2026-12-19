@@ -445,6 +445,82 @@ geo_interface_tests = [
     ),
 ]
 
+geojson_misorientation_tests = [
+    (
+        shapefile.POLYGON,  # single polygon with hole, points in wrong order
+        [
+            (2, 2),
+            (2, 4),
+            (4, 4),
+            (4, 2),
+            (2, 2),  # hole 1
+            (1, 1),
+            (9, 1),
+            (9, 9),
+            (1, 9),
+            (1, 1),  # exterior
+        ],
+        [0, 5],
+        {
+            "type": "Polygon",
+            "coordinates": [
+                [(1, 1), (1, 9), (9, 9), (9, 1), (1, 1)],  # exterior
+                [(2, 2), (2, 4), (4, 4), (4, 2), (2, 2)],  # hole 1
+            ],
+        },
+    ),
+    (
+        shapefile.POLYGON,  # Just an orphaned hole.  Should get reversed in _from_geojson
+        [
+            (95, 95),
+            (97, 95),
+            (97, 97),
+            (95, 97),
+            (95, 95),
+        ],
+        [0],
+        {
+            "type": "Polygon",
+            "coordinates": [
+                [(95, 95), (97, 95), (97, 97), (95, 97), (95, 95)],  # exterior
+            ],
+        },
+    ),
+    (
+        shapefile.POLYGON,  # multi polygon, exterior and hole with wrong orientation (be nice and interpret as such), should raise warning
+        [
+            (1, 1),
+            (9, 1),
+            (9, 9),
+            (1, 9),
+            (1, 1),  # exterior with hole-orientation
+            (2, 2),
+            (2, 4),
+            (4, 4),
+            (4, 2),
+            (2, 2),  # hole with exterior-orientation
+            (11, 11),
+            (11, 19),
+            (19, 19),
+            (19, 11),
+            (11, 11),  # exterior
+        ],
+        [0, 5, 5 + 5],
+        {
+            "type": "MultiPolygon",
+            "coordinates": [
+                [  # poly 1
+                    [(1, 1), (9, 1), (9, 9), (1, 9), (1, 1)],  # ext
+                    [(2, 2), (2, 4), (4, 4), (4, 2), (2, 2)],  # hole 1
+                ],
+                [  # poly 2
+                    [(11, 11), (11, 19), (19, 19), (19, 11), (11, 11)],
+                ],
+            ],
+        },
+    ),
+]
+
 
 def test_empty_shape_geo_interface() -> None:
     """
@@ -526,7 +602,10 @@ def test_expected_shape_geo_interface(
     assert geoj == expected
 
 
-@pytest.mark.parametrize("typ,points,parts,geoj", geo_interface_tests)
+@pytest.mark.parametrize(
+    "typ,points,parts,geoj",
+    geo_interface_tests + geojson_misorientation_tests,  # type: ignore[operator]
+)
 def test_shapes_from_geojson_equals_normal(
     typ: int,
     points: list[tuple[float, float]],
