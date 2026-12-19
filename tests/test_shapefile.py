@@ -568,6 +568,11 @@ def test_shapes_from_geojson_equals_normal(
     assert actual.parts == normal.parts
 
 
+def test_Shapes_from_geojson_raises_on_junk() -> None:
+    with pytest.raises(shapefile.GeoJSON_Error):
+        shapefile.Shape._from_geojson({"type": "not a valid type"})  # type: ignore[arg-type]
+
+
 def test_reader_geo_interface() -> None:
     with shapefile.Reader(f"{shapefiles_dir.as_posix()}/blockgroups") as r:
         geoj = r.__geo_interface__
@@ -2960,3 +2965,14 @@ def test_basic_Shape_repr() -> None:
     assert s.startswith("Shape")
     assert "123" in s
     assert s.endswith("POLYLINEM")
+
+
+def test_polylines_3D() -> None:
+    polylinez = shapefile.PolylineZ(lines=[[point + (789.0,) for point in L_SQUARE]])
+    lines = polylinez.polylines_3D
+    line = next(lines)
+    for point, (x, y, z) in zip(L_SQUARE, line):
+        assert (x, y) == point
+        assert z == 789.0
+    with pytest.raises(StopIteration):
+        next(lines)
