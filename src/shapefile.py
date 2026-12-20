@@ -3845,7 +3845,7 @@ class ShpReader(_HasExitStack):
         if self._last_index_at_EOF != N:
             return None
         # This check allows taking advantage of multiple overlapping
-        # iterators (it does not require a single one to be comsumed from
+        # iterators (it does not require a single one to be consumed from
         # i=0 to EOF).  But it assumes all the indices given to
         # self._get_and_cache_shape_header (used as cache keys) were
         # correct.
@@ -3988,10 +3988,13 @@ class ShpReader(_HasExitStack):
             # lengths were provided for, e.g. from shx header
             for i, shape_len_B in enumerate(shape_lengths_B):
                 if self.strict:
+                    cached = i in self.headers_cache
                     header_info = self._get_and_cache_shape_header(i, offset)
                     if header_info is None:  # EOF
                         break
                     record_number = header_info.record_number
+                    if cached:
+                        self.file.seek(offset + 8)
                 else:
                     self.file.seek(offset + 8)
                     record_number = None
