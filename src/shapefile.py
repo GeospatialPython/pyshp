@@ -3740,7 +3740,7 @@ class ShpReader(_HasExitStack):
         self.strict = strict
         self.shapeType: int
         self._shpHeader()
-        self.headers_cache: list[ShapeHeaderInfo] = []
+        self.headers_cache: dict[int, ShapeHeaderInfo] = {}
 
     @property
     def shapeTypeName(self) -> str:
@@ -3787,32 +3787,42 @@ class ShpReader(_HasExitStack):
 
         return header_info
 
-    @functools.cache  # Only read through the shape headers (e.g. on disk), at most once.
-    def _headers_cached_gen(self) -> Iterator[ShapeHeaderInfo]:
-
-        offset = 100  # after .shp file header, before start of first shape's header
-
+    def _headers_gen(self, offset: int = 100) -> Iterator[ShapeHeaderInfo]:
         while offset < self.file_size_B:
             self.file.seek(offset)
             header_bytes = self.file.read(8)
             header_info = self._unpack_shape_header(header_bytes, offset)
-            self.headers_cache.append(header_info)
             yield header_info
             offset = header_info._next_offset()
 
     def shape_header(self, index: int) -> ShapeHeaderInfo | None:
-        while index < 0 or index >= len(self.headers_cache):
-            try:
-                next(self._headers_cached_gen())
-            except StopIteration:
+
+        if index in self.headers_cache:
+            return self.headers_cache[index]
+
+        start, offset = 0, 100
+        for i in reversed(range(index)):
+            # Search for highest i < index that's
+            # in the cache (if any is).
+            if i in self.headers_cache:
+                header_info = self.headers_cache[i]
+                start, offset = i + 1, header_info._next_offset()
                 break
-        if len(self.headers_cache) == 0:
-            return None
-        return self.headers_cache[index]
+
+        for j, header_info in itertools.islice(
+            enumerate(self._headers_gen(offset=offset), start=start), index + 1 - start
+        ):
+            self.headers_cache[j] = header_info
+        return header_info
 
     def headers_gen(self) -> Iterator[ShapeHeaderInfo]:
-        yield from self.headers_cache
-        yield from self._headers_cached_gen()
+        for header_info in self.headers_cache.values():
+            yield header_info
+        for i, header_info in enumerate(
+            self._headers_gen(header_info._next_offset()), start=len(self.headers_cache)
+        ):
+            self.headers_cache[i] = header_info
+            yield header_info
 
     def cache_all_headers(self) -> None:
         self.shape_header(-1)
@@ -3962,7 +3972,7 @@ class ShpReader(_HasExitStack):
                     yield shape
                 offset += (
                     shape_len_B + 8
-                )  # TODO:  Use .shx offsets instead, for lazy deletion?
+                )  # TODO:  Use .shx offsets instead, to double check sorted, and for lazy deletion?
 
             # MAYBE: check if more left of file or exit early?
             return
@@ -3975,7 +3985,7 @@ class ShpReader(_HasExitStack):
         for i, (offset, shape_len_B, recNum) in enumerate(self.headers_gen()):
             self.file.seek(
                 offset + 8
-            )  # On first iteration through _headers_cached_gen, file is already here
+            )  # On first iteration through _headers_gen, file is already here
             shape = self._shape(
                 shape_len_B=shape_len_B, oid=i, bbox=bbox, record_number=recNum
             )
@@ -5442,10 +5452,13 @@ class ShpWriter(_WriterBase):
         # Write to file
         return self._shp_record(s)
 
-    def _shp_record(self, s: Shape) -> tuple[int, int]:
+    def _shp_record(self, s: Shape, shape_num: int | None = None) -> tuple[int, int]:
         """Appends s to the file.  Returns shape's offset and length in Bytes"""
         offset = self.file.tell()
-        self.shpNum += 1  # "Record numbers begin at 1." (page 5 of the ESRI spec).
+        if (
+            shape_num is None or shape_num > self.shpNum
+        ):  # and check record exact same length before overwriting:
+            self.shpNum += 1  # "Record numbers begin at 1." (page 5 of the ESRI spec).
 
         # Shape Type
         if self.shapeType is None and s.shapeType != NULL:
