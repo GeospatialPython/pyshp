@@ -3787,49 +3787,59 @@ class ShpReader(_HasExitStack):
 
         return header_info
 
-    def _headers_gen(self, offset: int = 100) -> Iterator[ShapeHeaderInfo]:
-        while offset < self.file_size_B:
+    def _get_and_cache_shape_header(
+        self, index: int, offset: int
+    ) -> ShapeHeaderInfo | None:
+        if index not in self.headers_cache:
             self.file.seek(offset)
             header_bytes = self.file.read(8)
-            header_info = self._unpack_shape_header(header_bytes, offset)
-            yield header_info
+            if not header_bytes:  # Past EOF
+                return None
+            self.headers_cache[index] = self._unpack_shape_header(header_bytes, offset)
+        return self.headers_cache[index]
+
+    def _highest_earlier_cached_index_and_offset(
+        self, index: int = 0
+    ) -> tuple[int, int]:
+        """Searches cached shape-record-headers, both from earlier
+        iterations through _headers_gen and from earlier calls
+        to self.shape with offsets given (e.g. from a .shx file).
+        """
+        # As range(-N) and range(0) yield no items,
+        # (0, 100) is returned if index <= 0
+        for i in reversed(range(index + 1)):
+            if i in self.headers_cache:
+                return i, self.headers_cache[i]._next_offset()
+        return 0, 100
+
+    def _headers_gen(self, index: int = 0) -> Iterator[ShapeHeaderInfo]:
+
+        i, offset = self._highest_earlier_cached_index_and_offset(index)
+        header_info: ShapeHeaderInfo | None
+
+        # Support the possibility that since the file was first loaded, its
+        # size changed, e.g. if a ShpWriter appended a new shape to it.
+        while (
+            header_info := self._get_and_cache_shape_header(index=i, offset=offset)
+        ) is not None:
+            if i >= index:
+                yield header_info
             offset = header_info._next_offset()
+            i += 1
 
     def shape_header(self, index: int) -> ShapeHeaderInfo | None:
-
-        if index in self.headers_cache:
-            return self.headers_cache[index]
-
-        start, offset = 0, 100
-        for i in reversed(range(index)):
-            # Search for highest i < index that's
-            # in the cache (if any is).
-            if i in self.headers_cache:
-                header_info = self.headers_cache[i]
-                start, offset = i + 1, header_info._next_offset()
-                break
-
-        for j, header_info in itertools.islice(
-            enumerate(self._headers_gen(offset=offset), start=start), index + 1 - start
-        ):
-            self.headers_cache[j] = header_info
-        return header_info
-
-    def headers_gen(self) -> Iterator[ShapeHeaderInfo]:
-        for header_info in self.headers_cache.values():
-            yield header_info
-        for i, header_info in enumerate(
-            self._headers_gen(header_info._next_offset()), start=len(self.headers_cache)
-        ):
-            self.headers_cache[i] = header_info
-            yield header_info
+        for _header_info in self._headers_gen(index):
+            pass
+        if index < 0:
+            index += len(self.headers_cache)
+        return self.headers_cache[index]
 
     def cache_all_headers(self) -> None:
-        self.shape_header(-1)
+        self._headers_gen(-1)
 
     @functools.cached_property
     def offsets(self) -> list[int]:
-        return [header[0] for header in self.headers_gen()]
+        return [header.offset for header in self._headers_gen()]
 
     def shape(
         self,
@@ -3982,7 +3992,7 @@ class ShpReader(_HasExitStack):
         # No shx file, unknown number of shapes
         # Instead iterate until reach end of file
         # Calculate the offset indices during iteration
-        for i, (offset, shape_len_B, recNum) in enumerate(self.headers_gen()):
+        for i, (offset, shape_len_B, recNum) in enumerate(self._headers_gen()):
             self.file.seek(
                 offset + 8
             )  # On first iteration through _headers_gen, file is already here
