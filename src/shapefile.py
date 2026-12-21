@@ -3619,6 +3619,46 @@ def _read_shp_shx_header(
     return declared_file_size_B, shapeType, bbox, zbox, mbox
 
 
+def _check_overlap(
+    offset: int,
+    next_available_offset: int,
+    index: int,
+    suppress_exception: bool = False,
+    ExceptionClass: type[Exception] = CorruptShxShapeRecord,
+    WarningClass: type[Warning] = CorruptShxRecord,
+) -> None:
+    if offset >= next_available_offset:
+        return
+    msg = (
+        f"In .shp shape-record header or .shx record index {index}, "
+        f"the offset: {offset} starts too early (i.e. in the middle "
+        f" of the previous record before byte {next_available_offset}) "
+    )
+    if not suppress_exception:
+        raise ExceptionClass(msg)
+    warnings.warn(msg, category=WarningClass)
+
+
+def _is_lazy_deletion_possible(
+    offset: int,
+    next_available_offset: int,
+    index: int,
+    suppress_warning: bool = False,
+) -> bool:
+    if offset <= next_available_offset:
+        return False
+    if not suppress_warning:
+        warnings.warn(
+            (
+                f"Shape(s) before shape at index: {index} possibly skipped. "
+                f"Bytes {next_available_offset} to {offset} in the .shp file "
+                "will be skipped. "
+            ),
+            category=LazyDeletion,
+        )
+    return True
+
+
 class ShxReader(_HasExitStack):
     """Reads an shx file (a file of file positions
     of shapes in a .shp file).
@@ -3670,33 +3710,23 @@ class ShxReader(_HasExitStack):
         self._shape_lengths_B = []
         self._offsets = []
         self._lazy_deletion_gaps = {}
-        next_available_offset_B = 100  # Initialise to header
+        next_available_offset = 100  # Initialise to header
         # Convert from 16b Words to Bytes (8b).
         it_B = (2 * x for x in self._shxRecords_16bw)
-        for i, (offset_B, shape_length_B) in enumerate(zip(it_B, it_B)):
-            if offset_B < next_available_offset_B:
-                msg = (
-                    f"Shx record index {i}'s offset: {offset_B} starts too early "
-                    f"in the middle of the previous record (before {next_available_offset_B}) "
-                )
-                if not self._suppress_shape_record_overlap_exception:
-                    raise CorruptShxShapeRecord(msg)
-                warnings.warn(msg, category=CorruptShxRecord)
+        for i, (offset, shape_length_B) in enumerate(zip(it_B, it_B)):
+            _check_overlap(
+                offset,
+                next_available_offset,
+                i,
+                self._suppress_shape_record_overlap_exception,
+            )
+            if _is_lazy_deletion_possible(
+                offset, next_available_offset, i, self._suppress_lazy_deletion_warning
+            ):
+                self._lazy_deletion_gaps[i] = (next_available_offset, offset)
 
-            elif offset_B > next_available_offset_B:
-                self._lazy_deletion_gaps[i] = (next_available_offset_B, offset_B)
-                if not self._suppress_lazy_deletion_warning:
-                    warnings.warn(
-                        (
-                            f"Shape(s) before shape at index: {i} possibly skipped. "
-                            f".shx file requires bytes {next_available_offset_B} to {offset_B}"
-                            "to  be skipped in the .shp file. "
-                        ),
-                        category=LazyDeletion,
-                    )
-
-            next_available_offset_B = offset_B + shape_length_B + 8
-            self._offsets.append(offset_B)
+            next_available_offset = offset + shape_length_B + 8
+            self._offsets.append(offset)
             self._shape_lengths_B.append(shape_length_B)
 
     # Only read .shx file body lazily
@@ -3744,9 +3774,11 @@ class ShpReader(_HasExitStack):
             ctx=self._ctx,
         )
         self.strict = strict
+        self.shapeType: int | None = None
         self._last_index_at_EOF: int | None = None
         self._last_offset_at_EOF: int | None = None
-        self.shapeType: int | None = None
+        self._cache_fully_populated: bool = False
+        self._lazy_deletion_gaps: dict[int, tuple[int, int]]
         self._shpHeader()
         self.headers_cache: dict[int, ShapeHeaderInfo] = {}
 
@@ -3762,8 +3794,56 @@ class ShpReader(_HasExitStack):
         )
         _check_file_length(self.shp_file_size_B, self.file_size_B, self.file, self._ctx)
 
+    def flag_cache_as_incomplete(self) -> None:
+        self._cache_fully_populated = False
+
+    def pop_header_from_cache(self, index: int) -> ShapeHeaderInfo:
+        """To support using the same ShpReader on a file object
+        something else (e.g. an owning ShpWriter) modifies.
+        """
+        self.flag_cache_as_incomplete()
+        return self.headers_cache.pop(index)
+
+    def _headers_cache_missing_indices(self) -> Iterator[int]:
+        for i in range(len(self.headers_cache)):
+            if i not in self.headers_cache:
+                self.flag_cache_as_incomplete()
+                yield i
+
+    def _check_cached_shape_headers_are_valid(self) -> None:
+        N = len(self.headers_cache)
+        prev = -1
+        next_available_offset = 100
+        self._lazy_deletion_gaps = {}
+        # Ensure headers considered in increasing order by index (without a sort).
+        for i in range(N):
+            header = self.headers_cache.get(i)
+            if header is None:
+                continue
+            _check_overlap(
+                header.offset,
+                next_available_offset,
+                i,
+                False,
+                CorruptShpShapeRecord,
+                CorruptShpRecord,
+            )
+            # Don't count a skipped/unread shape-record header as lazy deletion
+            if i - prev == 1 and _is_lazy_deletion_possible(
+                header.offset,
+                next_available_offset,
+                i,
+                False,
+            ):
+                self._lazy_deletion_gaps[i] = (next_available_offset, header.offset)
+
+            prev, next_available_offset = i, header._next_offset()
+
     def _unpack_shape_header(
-        self, header: bytes, offset: int, shape_len_B_from_shx: int | None = None
+        self,
+        header: bytes,
+        offset: int,
+        shape_len_B_from_shx: int | None = None,
     ) -> ShapeHeaderInfo:
         recNum, recLength_16bw = unpack(">2i", header)
         if recLength_16bw <= 1:
@@ -3808,43 +3888,47 @@ class ShpReader(_HasExitStack):
                     header_bytes, offset
                 )
             else:
-                self._last_index_at_EOF = index
-                self._last_offset_at_EOF = offset
-
-                # Don't assume the header has been re-read and re-checked
-                self.file.seek(0, 2)
-                file_size_B = self.file.tell()
-                if offset != file_size_B:
-                    msg = f"Offset when EOF hit (from 8B read): {offset} != file size: {file_size_B}.  "
-                    if offset + 12 < file_size_B:
-                        msg += (
-                            "There should be 12B free before EOF (for a Null Shape). "
-                            "But unusually, 8B could not be read from offset. "
-                            "If you can reproducce this please file a Bug report. "
-                        )
-                    else:
-                        if offset + 8 > file_size_B:
-                            msg += (
-                                "Offset from .shx or previous shape content length, "
-                                "plus 'this' shape record's 8B header, is bigger "
-                                "than the file size. "
-                            )
-                        else:
-                            msg += (
-                                "Enough bytes in file for a shape-rec-header, but not "
-                                "for any geometry content. "
-                            )
-                        msg += (
-                            "Was there an issue or error elsewhere, causing something "
-                            "else to fail in the middle of appending a shape record to "
-                            "the file.  Is there enough free disk space?"
-                        )
-                    if self.strict:
-                        raise CorruptShpShapeRecord(msg)
-                    warnings.warn(msg, category=CorruptShpRecord)
+                self._handle_eof_when_reading_header(index, offset)
                 return None
             #
         return self.headers_cache[index]
+
+    def _handle_eof_when_reading_header(self, index: int, offset: int) -> None:
+        self._last_index_at_EOF = index
+        self._last_offset_at_EOF = offset
+
+        # Don't assume the header has been re-read and re-checked
+        self.file.seek(0, 2)
+        file_size_B = self.file.tell()
+        if offset == file_size_B:
+            return
+        msg = f"Offset when EOF hit (from 8B read): {offset} != file size: {file_size_B}.  "
+        if offset + 12 < file_size_B:
+            msg += (
+                "There should be 12B free before EOF (for a Null Shape). "
+                "But unusually, 8B could not be read from offset. "
+                "If you can reproducce this please file a Bug report. "
+            )
+        else:
+            if offset + 8 > file_size_B:
+                msg += (
+                    "Offset from .shx or previous shape content length, "
+                    "plus 'this' shape record's 8B header, is bigger "
+                    "than the file size. "
+                )
+            else:
+                msg += (
+                    "Enough bytes in file for a shape-rec-header, but not "
+                    "for any geometry content. "
+                )
+            msg += (
+                "Was there an issue or error elsewhere, causing something "
+                "else to fail in the middle of appending a shape record to "
+                "the file.  Is there enough free disk space?"
+            )
+        if self.strict:
+            raise CorruptShpShapeRecord(msg)
+        warnings.warn(msg, category=CorruptShpRecord)
 
     def _highest_earlier_cached_index_and_offset(
         self, index: int = 0
@@ -3876,6 +3960,9 @@ class ShpReader(_HasExitStack):
             i += 1
 
         N = self.numShapes
+
+        # if i == N:
+
         if N in (None, 0):
             return
 
@@ -3886,6 +3973,8 @@ class ShpReader(_HasExitStack):
 
     @property
     def numShapes(self) -> int | None:
+        if not self._cache_fully_populated:
+            return None
         N = len(self.headers_cache)
         # Since we were previously last sure we've read
         # all the shape record headers (by hitting EOF):
@@ -3922,17 +4011,14 @@ class ShpReader(_HasExitStack):
         # records, needing exactly the same space, but only one of these smaller
         # records has been read in to the cache so far - we haven't actually
         # hit EOF again, and the old _last_index and _last_offsets are correct.
-        #
-        # TODO: Require deleters and appenders to mark the header_cache as
-        # out of data?
+        # It is intended that Writers owning this Reader instance will call
+        # self.mark
 
         # This check allows taking advantage of multiple overlapping
         # iterators (it does not require a single one to be consumed from
         # i=0 to EOF).  But it assumes all the indices given to
         # self._get_and_cache_shape_header (used as cache keys) were
         # correct.
-        if any(j not in self.headers_cache for j in range(N)):
-            return None
         return N
 
     def shape_header(self, index: int) -> ShapeHeaderInfo | None:
@@ -3980,10 +4066,10 @@ class ShpReader(_HasExitStack):
         cached in memory.
         """
         if offset is None or shape_len_B is None:
-            result = self.shape_header(index)
-            if result is None:
+            header_info = self.shape_header(index)
+            if header_info is None:
                 return None
-            offset, shape_len_B, record_number = result
+            offset, shape_len_B, record_number = header_info
 
         if self.strict:
             self.file.seek(offset)
@@ -5694,18 +5780,18 @@ class ShxWriter(_WriterBase):
 
         self.file.seek(0, 2)
 
-    def _shx_record(self, offset_B: int, length_B: int) -> None:
-        """Writes the shx records."""
+    def _shx_record(self, offset: int, length: int) -> None:
+        """Writes the shx records.  Offset and length are in bytes."""
 
         f = self.file
-        max_value_B = (1 << 32) - 2  # 4294967294 Bytes
-        if offset_B > max_value_B:
+        max_value = (1 << 32) - 2  # 4294967294 Bytes
+        if offset > max_value:
             raise ShapefileException(
-                f".shp file position offset too big. Max_value: {max_value_B=}.  Got: {offset_B}. \n"
+                f".shp file position offset too big. Max_value: {max_value=}.  Got: {offset}. \n"
                 "It's over 4GB, perhaps split the .shp or the Shapefile into smaller ones? "
             )
 
-        offset_16bw, length_16bw = offset_B // 2, length_B // 2
+        offset_16bw, length_16bw = offset // 2, length // 2
         f.write(pack(">2i", offset_16bw, length_16bw))
 
     def _header(self) -> None:
