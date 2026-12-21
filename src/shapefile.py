@@ -3738,9 +3738,10 @@ class ShpReader(_HasExitStack):
             ctx=self._ctx,
         )
         self.strict = strict
+        self._last_index_at_EOF: int | None = None
         self.shapeType: int
         self._shpHeader()
-        self.headers_cache: list[ShapeHeaderInfo] = []
+        self.headers_cache: dict[int, ShapeHeaderInfo] = {}
 
     @property
     def shapeTypeName(self) -> str:
@@ -3787,39 +3788,87 @@ class ShpReader(_HasExitStack):
 
         return header_info
 
-    @functools.cache  # Only read through the shape headers (e.g. on disk), at most once.
-    def _headers_cached_gen(self) -> Iterator[ShapeHeaderInfo]:
-
-        offset = 100  # after .shp file header, before start of first shape's header
-
-        while offset < self.file_size_B:
+    def _get_and_cache_shape_header(
+        self, index: int, offset: int
+    ) -> ShapeHeaderInfo | None:
+        if index not in self.headers_cache:
             self.file.seek(offset)
             header_bytes = self.file.read(8)
-            header_info = self._unpack_shape_header(header_bytes, offset)
-            self.headers_cache.append(header_info)
-            yield header_info
-            offset = header_info._next_offset()
-
-    def shape_header(self, index: int) -> ShapeHeaderInfo | None:
-        while index < 0 or index >= len(self.headers_cache):
-            try:
-                next(self._headers_cached_gen())
-            except StopIteration:
-                break
-        if len(self.headers_cache) == 0:
-            return None
+            if not header_bytes:  # Past EOF
+                return None
+            self.headers_cache[index] = self._unpack_shape_header(header_bytes, offset)
         return self.headers_cache[index]
 
-    def headers_gen(self) -> Iterator[ShapeHeaderInfo]:
-        yield from self.headers_cache
-        yield from self._headers_cached_gen()
+    def _highest_earlier_cached_index_and_offset(
+        self, index: int = 0
+    ) -> tuple[int, int]:
+        """Searches cached shape-record-headers, both from earlier
+        iterations through _headers_gen and from earlier calls
+        to self.shape with offsets given (e.g. from a .shx file).
+        """
+        # As range(-N) and range(0) yield no items,
+        # (0, 100) is returned if index <= 0
+        for i in reversed(range(index + 1)):
+            if i in self.headers_cache:
+                return i, self.headers_cache[i]._next_offset()
+        return 0, 100
+
+    def _headers_gen(self, yield_from: int = 0) -> Iterator[ShapeHeaderInfo]:
+
+        i, offset = self._highest_earlier_cached_index_and_offset(yield_from)
+        header_info: ShapeHeaderInfo | None
+
+        # Support the possibility that since the file was first loaded, its
+        # size changed, e.g. if a ShpWriter appended a new shape to it.
+        while (
+            header_info := self._get_and_cache_shape_header(index=i, offset=offset)
+        ) is not None:
+            if yield_from >= 0 and i >= yield_from:
+                yield header_info
+            offset = header_info._next_offset()
+            i += 1
+
+        self._last_index_at_EOF = i
+
+        N = self.numShapes
+        if N in (None, 0):
+            return
+
+        if yield_from < 0:
+            yield_from += N
+            for j in range(yield_from, N):
+                yield self.headers_cache[j]
+
+    @property
+    def numShapes(self) -> int | None:
+        N = len(self.headers_cache)
+        if self._last_index_at_EOF != N:
+            return None
+        # This check allows taking advantage of multiple overlapping
+        # iterators (it does not require a single one to be consumed from
+        # i=0 to EOF).  But it assumes all the indices given to
+        # self._get_and_cache_shape_header (used as cache keys) were
+        # correct.
+        if any(j not in self.headers_cache for j in range(N)):
+            return None
+        return N
+
+    def shape_header(self, index: int) -> ShapeHeaderInfo | None:
+        for _header_info in self._headers_gen(index):
+            pass
+        if self.numShapes in (None, 0):
+            return None
+        if index < 0:
+            index += len(self.headers_cache)
+        return self.headers_cache[index]
 
     def cache_all_headers(self) -> None:
         self.shape_header(-1)
 
     @functools.cached_property
     def offsets(self) -> list[int]:
-        return [header[0] for header in self.headers_gen()]
+        self.cache_all_headers()
+        return [header.offset for header in self.headers_cache.values()]
 
     def shape(
         self,
@@ -3941,14 +3990,13 @@ class ShpReader(_HasExitStack):
             # lengths were provided for, e.g. from shx header
             for i, shape_len_B in enumerate(shape_lengths_B):
                 if self.strict:
-                    self.file.seek(offset)
-                    header_bytes = self.file.read(8)
-                    header_info = self._unpack_shape_header(
-                        header=header_bytes,
-                        offset=offset,
-                        shape_len_B_from_shx=shape_len_B,
-                    )
+                    cached = i in self.headers_cache
+                    header_info = self._get_and_cache_shape_header(i, offset)
+                    if header_info is None:  # EOF
+                        break
                     record_number = header_info.record_number
+                    if cached:
+                        self.file.seek(offset + 8)
                 else:
                     self.file.seek(offset + 8)
                     record_number = None
@@ -3962,9 +4010,9 @@ class ShpReader(_HasExitStack):
                     yield shape
                 offset += (
                     shape_len_B + 8
-                )  # TODO:  Use .shx offsets instead, for lazy deletion?
+                )  # TODO:  Use .shx offsets instead, to double check sorted, and for lazy deletion?
 
-            # MAYBE: check if more left of file or exit early?
+            # MAYBE: check if more left of file (treat as for lazy deletion) or exit early?
             return
 
         num_shapes_found = 0  # Even if outside bbox
@@ -3972,10 +4020,10 @@ class ShpReader(_HasExitStack):
         # No shx file, unknown number of shapes
         # Instead iterate until reach end of file
         # Calculate the offset indices during iteration
-        for i, (offset, shape_len_B, recNum) in enumerate(self.headers_gen()):
+        for i, (offset, shape_len_B, recNum) in enumerate(self._headers_gen()):
             self.file.seek(
                 offset + 8
-            )  # On first iteration through _headers_cached_gen, file is already here
+            )  # On first iteration through _headers_gen, file is already here
             shape = self._shape(
                 shape_len_B=shape_len_B, oid=i, bbox=bbox, record_number=recNum
             )
@@ -3988,7 +4036,7 @@ class ShpReader(_HasExitStack):
                 f"Total shapes found: {num_shapes_found} was less than {len(self.headers_cache)=}. "
                 "Calling iterShapes again may error - "
                 "consider creating a new ShpReader instance. "
-                "Was self.headers_cache mutated, by inserting or adding an extra item?"
+                "Was an extra item added into self.headers_cache?"
             )
         if num_shapes_found > len(self.headers_cache):
             warnings.warn(
@@ -3996,7 +4044,7 @@ class ShpReader(_HasExitStack):
                     f"Total shapes found: {num_shapes_found} was more than {len(self.headers_cache)=}. "
                     "Calling iterShapes again may skip a shape - "
                     "consider creating a new ShpReader instance. "
-                    "Was self.headers_cache mutated, by popping or deleting an item?"
+                    "Was an item removed from self.headers_cache?"
                 ),
                 category=PossibleDataLoss,
             )
@@ -4063,7 +4111,6 @@ class Reader(_HasExitStack):
         self._cpg = None
         self.strict = strict
         self.shapeName = "Not specified"
-        self.numShapes: int = 0
         self.path: str | os.PathLike[Any] | None = None
         # See if a shapefile name was passed as the first argument
         if shapefile_path:
@@ -4189,7 +4236,6 @@ class Reader(_HasExitStack):
             suppress_shape_record_overlap_exception=False,
             suppress_lazy_deletion_warning=not self.strict,
         )
-        self.numShapes = shx_reader.numShapes
         return shx_reader
 
     @functools.cache
@@ -4256,12 +4302,6 @@ class Reader(_HasExitStack):
         return self.dbf_reader.file
 
     @property
-    def _offsets(self) -> list[int]:
-        if self._shx:
-            return self.shx_reader.offsets
-        return self.shp_reader.offsets
-
-    @property
     def shapeTypeName(self) -> str:
         return self.shp_reader.shapeTypeName
 
@@ -4295,6 +4335,15 @@ class Reader(_HasExitStack):
     @property
     def data_fields(self) -> list[Field]:
         return self.dbf_reader.data_fields
+
+    @property
+    def numShapes(self) -> int:
+        if self._shx:
+            # Use checked value from .shx header without reading the whole file.
+            return self.shx_reader.numShapes
+        if not self._shp or self.shp_reader.numShapes is None:
+            return 0
+        return self.shp_reader.numShapes
 
     def record(self, i: int = 0, fields: list[str] | None = None) -> _Record | None:
         return self.dbf_reader.record(i, fields)
@@ -4547,18 +4596,11 @@ class Reader(_HasExitStack):
         if self._dbf:
             # Preferably use dbf record count
             return len(self.dbf_reader)
-
-        if self._shp:
-            # Otherwise use shape count
-            if self._shx:
-                # Sets self.numShapes
-                return self.shx_reader.numShapes
-
-            # Index file not available, iterate all shapes to get total count
-            elif self.numShapes == 0:
-                # Determine length of shp file from
-                # shp_reader offsets (and set these too)
-                self.numShapes = len(self._offsets)
+        # If files not yet loaded
+        if not self._shx:
+            if not self._shp:
+                return 0
+            self.shp_reader.cache_all_headers()
 
         return self.numShapes
 
@@ -4583,7 +4625,7 @@ class Reader(_HasExitStack):
         info = ["shapefile Reader"]
         if self._shp:
             info.append(
-                f"    {self.numShapes} shapes (type '{SHAPETYPE_LOOKUP[self.shapeType]}')"
+                f"    {len(self)} shapes (type '{SHAPETYPE_LOOKUP[self.shapeType]}')"
             )
         if self._dbf:
             info.append(f"    {self.numRecords} records ({len(self.fields)} fields)")
@@ -4643,7 +4685,6 @@ class Reader(_HasExitStack):
             bbox=bbox,
             outside_bbox_as_None=outside_bbox_as_None,
         )
-        self.numShapes = len(self.shp_reader.headers_cache)
 
     def shapeRecord(
         self,
@@ -5442,10 +5483,13 @@ class ShpWriter(_WriterBase):
         # Write to file
         return self._shp_record(s)
 
-    def _shp_record(self, s: Shape) -> tuple[int, int]:
+    def _shp_record(self, s: Shape, shape_num: int | None = None) -> tuple[int, int]:
         """Appends s to the file.  Returns shape's offset and length in Bytes"""
         offset = self.file.tell()
-        self.shpNum += 1  # "Record numbers begin at 1." (page 5 of the ESRI spec).
+        if (
+            shape_num is None or shape_num > self.shpNum
+        ):  # and check record exact same length before overwriting:
+            self.shpNum += 1  # "Record numbers begin at 1." (page 5 of the ESRI spec).
 
         # Shape Type
         if self.shapeType is None and s.shapeType != NULL:
