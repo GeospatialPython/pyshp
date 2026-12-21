@@ -3831,7 +3831,7 @@ class ShpReader(_HasExitStack):
         self._last_index_at_EOF = i
 
         N = self.numShapes
-        if N is None:
+        if N in (None, 0):
             return
 
         if yield_from < 0:
@@ -3856,6 +3856,8 @@ class ShpReader(_HasExitStack):
     def shape_header(self, index: int) -> ShapeHeaderInfo | None:
         for _header_info in self._headers_gen(index):
             pass
+        if self.numShapes in (None, 0):
+            return None
         if index < 0:
             index += len(self.headers_cache)
         return self.headers_cache[index]
