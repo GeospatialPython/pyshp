@@ -3936,8 +3936,18 @@ class ShpReader(_HasExitStack):
         return N
 
     def shape_header(self, index: int) -> ShapeHeaderInfo | None:
-        for _header_info in self._headers_gen(index):
+        """Finds the shape header from its index only.
+        If the shape record's offset is known too,
+        _get_and_cache_shape_header is much faster.
+        """
+        headers_it = self._headers_gen(index)
+        if index >= 0:
+            return next(headers_it, None)
+
+        # Negative index. Read all.
+        for _header_info in headers_it:
             pass
+
         if self.numShapes in (None, 0):
             return None
         if index < 0:
