@@ -3712,6 +3712,12 @@ class ShxReader(_HasExitStack):
 
 
 class ShapeHeaderInfo(NamedTuple):
+    """The data from a .shp Shape-record's header,
+    including the record number. Both the
+    shape content length, and offset the header
+    was read in the file at, are in Bytes.
+    """
+
     offset: int
     length_B: int
     record_number: int
@@ -3739,12 +3745,15 @@ class ShpReader(_HasExitStack):
         )
         self.strict = strict
         self._last_index_at_EOF: int | None = None
-        self.shapeType: int
+        self._last_offset_at_EOF: int | None = None
+        self.shapeType: int | None = None
         self._shpHeader()
         self.headers_cache: dict[int, ShapeHeaderInfo] = {}
 
     @property
-    def shapeTypeName(self) -> str:
+    def shapeTypeName(self) -> str | None:
+        if self.shapeType is None:
+            return None
         return SHAPETYPE_LOOKUP[self.shapeType]
 
     def _shpHeader(self) -> None:
@@ -3759,7 +3768,7 @@ class ShpReader(_HasExitStack):
         recNum, recLength_16bw = unpack(">2i", header)
         if recLength_16bw <= 1:
             raise CorruptShpShapeRecord(
-                f"At offset: {offset} in .shp file got claimed record num: {recNum}"
+                f"At offset: {offset}B in .shp file got claimed record num: {recNum}"
                 f" and shape record length: {recLength_16bw} (16 bit words) "
                 "(a minimum of 2 16bw (4B) are required for a Null Shape)"
             )
@@ -3794,9 +3803,47 @@ class ShpReader(_HasExitStack):
         if index not in self.headers_cache:
             self.file.seek(offset)
             header_bytes = self.file.read(8)
-            if not header_bytes:  # Past EOF
+            if header_bytes:  # Past EOF
+                self.headers_cache[index] = self._unpack_shape_header(
+                    header_bytes, offset
+                )
+            else:
+                self._last_index_at_EOF = index
+                self._last_offset_at_EOF = offset
+
+                # Don't assume the header has been re-read and re-checked
+                self.file.seek(0, 2)
+                file_size_B = self.file.tell()
+                if offset != file_size_B:
+                    msg = f"Offset when EOF hit (from 8B read): {offset} != file size: {file_size_B}.  "
+                    if offset + 12 < file_size_B:
+                        msg += (
+                            "There should be 12B free before EOF (for a Null Shape). "
+                            "But unusually, 8B could not be read from offset. "
+                            "If you can reproducce this please file a Bug report. "
+                        )
+                    else:
+                        if offset + 8 > file_size_B:
+                            msg += (
+                                "Offset from .shx or previous shape content length, "
+                                "plus 'this' shape record's 8B header, is bigger "
+                                "than the file size. "
+                            )
+                        else:
+                            msg += (
+                                "Enough bytes in file for a shape-rec-header, but not "
+                                "for any geometry content. "
+                            )
+                        msg += (
+                            "Was there an issue or error elsewhere, causing something "
+                            "else to fail in the middle of appending a shape record to "
+                            "the file.  Is there enough free disk space?"
+                        )
+                    if self.strict:
+                        raise CorruptShpShapeRecord(msg)
+                    warnings.warn(msg, category=CorruptShpRecord)
                 return None
-            self.headers_cache[index] = self._unpack_shape_header(header_bytes, offset)
+            #
         return self.headers_cache[index]
 
     def _highest_earlier_cached_index_and_offset(
@@ -3828,8 +3875,6 @@ class ShpReader(_HasExitStack):
             offset = header_info._next_offset()
             i += 1
 
-        self._last_index_at_EOF = i
-
         N = self.numShapes
         if N in (None, 0):
             return
@@ -3842,8 +3887,45 @@ class ShpReader(_HasExitStack):
     @property
     def numShapes(self) -> int | None:
         N = len(self.headers_cache)
-        if self._last_index_at_EOF != N:
+        # Since we were previously last sure we've read
+        # all the shape record headers (by hitting EOF):
+        #
+        # If N > self._last_index_at_EOF, more new shape recs
+        # have been appended to the file, (and fewer entries may
+        # have been expired from the cache) but not all of the new
+        # ones have been read yet.
+        #
+        # If N < self._last_index_at_EOF more new shape recs have
+        # been expired from the cache, than new ones have been appended
+        # to the file, and we haven't re-read all the remaining
+        # shape-headers to EOF yet, so can't yet know for sure
+        # exactly how many of them there are.
+        if N != self._last_index_at_EOF:
             return None
+        # If N == self._last_index_at_EOF, an equal number of new shape recs
+        # have been written to the file and read into the cache, as the number
+        # of shape record headers that've been expired from it, so
+        # self.numShapes is technically unchanged, but lets check the file
+        # size too.
+
+        self.file.seek(0, 2)
+        file_size_B = self.file.tell()
+        if file_size_B != self._last_offset_at_EOF:
+            # Even though the cache is the same size as our previous known value
+            # for self.numShapes, since then the file size has changed and we
+            # haven't reread the headers to EOF, so we can no longer be sure
+            # N is still correct.
+            return None
+        # Henceforth there still remain edge cases, such as when a large record has
+        # been deleted (and the deleter expired it from this ShpReader's cache)
+        # and that freed up space has been overwritten by more than one smaller
+        # records, needing exactly the same space, but only one of these smaller
+        # records has been read in to the cache so far - we haven't actually
+        # hit EOF again, and the old _last_index and _last_offsets are correct.
+        #
+        # TODO: Require deleters and appenders to mark the header_cache as
+        # out of data?
+
         # This check allows taking advantage of multiple overlapping
         # iterators (it does not require a single one to be consumed from
         # i=0 to EOF).  But it assumes all the indices given to
@@ -4302,11 +4384,12 @@ class Reader(_HasExitStack):
         return self.dbf_reader.file
 
     @property
-    def shapeTypeName(self) -> str:
+    def shapeTypeName(self) -> str | None:
         return self.shp_reader.shapeTypeName
 
     @property
-    def shapeType(self) -> int:
+    def shapeType(self) -> int | None:
+        # TODO:  Add audit/validation method to check this against self.shx_reader's
         return self.shp_reader.shapeType
 
     @property
@@ -4624,9 +4707,7 @@ class Reader(_HasExitStack):
         """
         info = ["shapefile Reader"]
         if self._shp:
-            info.append(
-                f"    {len(self)} shapes (type '{SHAPETYPE_LOOKUP[self.shapeType]}')"
-            )
+            info.append(f"    {self.numShapes} shapes (type '{self.shapeTypeName}')")
         if self._dbf:
             info.append(f"    {self.numRecords} records ({len(self.fields)} fields)")
         return "\n".join(info)
