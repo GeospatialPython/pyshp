@@ -2828,7 +2828,7 @@ def _try_to_download_binary_file(
     Warns if Content-Type is html and if bytes look like html
     """
 
-    if ext is not None:
+    if ext is not None and ext not in (".zip", ".shz"):
         urlinfo = urlinfo._replace(path=Path(urlinfo.path).with_suffix(ext).as_posix())
 
     url = urlunsplit(urlinfo)
@@ -4325,10 +4325,11 @@ class Reader(_HasExitStack):
                     # i) ".zip" in the domain name no longer implies it's a url
                     # to a .zip file (e.g. www.zipfiles.com/unzipped_shapefile.shp).
                     # ii) Paths to specific shapefiles within zip files from URLs not supported.
-                    if Path(url_info.path).suffix.lower() == ".zip":
+                    ext = Path(url_info.path).suffix.lower()
+                    if ext in (".zip", ".shz"):
                         zipfileobj = self._download_binary_file_from_url(
                             url_info,
-                            ".zip",
+                            cast(Literal[".zip", ".shz"], ext),
                             add_to_exit_stack=False,
                             suppress_http_errors=False,
                         )
@@ -4350,7 +4351,7 @@ class Reader(_HasExitStack):
                     (
                         p
                         for p in reversed(paths)
-                        if p.suffix.lower() == ".zip" and p.is_file()
+                        if p.suffix.lower() in (".zip", ".shz") and p.is_file()
                     ),
                     None,
                 )
@@ -4603,7 +4604,7 @@ class Reader(_HasExitStack):
     def _download_binary_file_from_url(
         self,
         urlinfo: SplitResult,
-        ext: Literal[".shp", ".shx", ".dbf", ".cpg", ".zip"],
+        ext: Literal[".shp", ".shx", ".dbf", ".cpg", ".zip", ".shz"],
         add_to_exit_stack: bool = True,
         suppress_http_errors: bool = True,
     ) -> tempfile._TemporaryFileWrapper[bytes] | None:
@@ -4662,7 +4663,7 @@ class Reader(_HasExitStack):
             more_zipfile_parents = [
                 parent
                 for parent in path.relative_to(zippath).parents
-                if parent.suffix.lower() == ".zip"
+                if parent.suffix.lower() in (".zip", ".shz")
             ]
             if more_zipfile_parents:
                 warnings.warn(
