@@ -329,6 +329,7 @@ shapeType Point do not have a bounding box 'bbox'.
 	...     if not name.startswith('_'):
 	...         name
 	'bbox'
+	'content_length_B'
 	'from_byte_stream'
 	'lines'
 	'lines_2D'

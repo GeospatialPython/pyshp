@@ -525,6 +525,11 @@ shape_codes_names_and_strategies = {
 
 
 ShapeT = TypeVar("ShapeT", bound=shp.Shape)
+ShapeSubClassT = shp.NullShape | shp.Point | shp._CanHaveBBox
+
+shapes = one_of(
+    [shape_strat for _name, shape_strat in shape_codes_names_and_strategies.values()]
+)
 
 
 def code_and_shape_strategy_from_item(
@@ -548,6 +553,21 @@ codes_and_shapes_strategies = [
 
 
 codes_and_shapes = one_of(codes_and_shapes_strategies)
+
+
+@pytest.mark.hypothesis
+@given(shape=shapes)
+def test_shape_size_calculation(
+    shape: ShapeSubClassT,
+) -> None:
+    stream = io.BytesIO()
+    header_plus_content_length_B = shape.write_to_byte_stream(
+        b_io=stream,
+        s=shape,
+        i=0,
+        include_header=False,
+    )
+    assert header_plus_content_length_B == shape.content_length_B
 
 
 def _assert_actual_matches_expected_shapes(

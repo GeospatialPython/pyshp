@@ -1376,6 +1376,49 @@ class Shape:
         return SHAPETYPE_LOOKUP[self.shapeType]
 
     @property
+    def content_length_B(self) -> int:
+        retval = 4  # Shapetype
+        st = self.shapeType
+
+        if st == NULL:
+            return retval
+
+        if self.shapeType in Point_shapeTypes:
+            numPoints = 1
+        else:
+            numPoints = len(self.points)
+            retval += 4
+
+        retval += numPoints * 16  # Main (x,y) points array
+
+        if st in _HasM_shapeTypes or st in PointM_shapeTypes:
+            retval += 8 * numPoints  # Marray
+
+        if st in _HasZ_shapeTypes or st in PointZ_shapeTypes:
+            retval += 8 * numPoints  # Zarray
+
+        if st in Point_shapeTypes:
+            return retval
+
+        if st in _CanHaveBBox_shapeTypes:
+            retval += 32
+
+        if st in _HasM_shapeTypes:
+            retval += 16  # MMin & MMax
+
+        if st in _HasZ_shapeTypes:
+            retval += 16  # ZMin & ZMax
+
+        if st in _CanHaveParts_shapeTypes:
+            num_parts = len(self.parts)
+            retval += 4 + num_parts * 4  # NumParts & Parts
+
+            if st in MultiPatch_shapeTypes:
+                retval += num_parts * 4  # PartTypes
+
+        return retval
+
+    @property
     def points_2D(self) -> list[Point2D]:
         return [(x, y) for (x, y, *_rest) in self.points]
 
@@ -1435,7 +1478,7 @@ class Shape:
 
     @property
     def __geo_interface__(self) -> GeoJSONHomogeneousGeometryObject:
-        if self.shapeType in {POINT, POINTM, POINTZ}:
+        if self.shapeType in Point_shapeTypes:
             # point
             if len(self.points) == 0:
                 # the shape has no coordinate information, i.e. is 'empty'
@@ -1445,7 +1488,7 @@ class Shape:
 
             return {"type": "Point", "coordinates": self.points[0]}
 
-        if self.shapeType in {MULTIPOINT, MULTIPOINTM, MULTIPOINTZ}:
+        if self.shapeType in MultiPoint_shapeTypes:
             if len(self.points) == 0:
                 # the shape has no coordinate information, i.e. is 'empty'
                 # the geojson spec does not define a proper null-geometry type
@@ -1458,7 +1501,7 @@ class Shape:
                 "coordinates": self.points,
             }
 
-        if self.shapeType in {POLYLINE, POLYLINEM, POLYLINEZ}:
+        if self.shapeType in Polyline_shapeTypes:
             if len(self.parts) == 0:
                 # the shape has no coordinate information, i.e. is 'empty'
                 # the geojson spec does not define a proper null-geometry type
@@ -1488,7 +1531,7 @@ class Shape:
             coordinates.append(list(self.points[part:]))
             return {"type": "MultiLineString", "coordinates": coordinates}
 
-        if self.shapeType in {POLYGON, POLYGONM, POLYGONZ}:
+        if self.shapeType in Polygon_shapeTypes:
             if len(self.parts) == 0:
                 # the shape has no coordinate information, i.e. is 'empty'
                 # the geojson spec does not define a proper null-geometry type
@@ -1607,6 +1650,23 @@ still included but were encoded as GeoJSON exterior rings instead of holes."
         return Shape(shapeType=shapeType, points=points, parts=parts)
 
 
+def _try_write_shape_record_header_to_byte_stream(
+    b_io: WriteableBinStream,
+    s: Shape,
+    record_number: int | None = None,
+) -> int:
+    if record_number is None:
+        record_number = s.record_number
+    if record_number is None:
+        raise ValueError(
+            "record_number must be given directly, or be available on s. "
+            f" Got: {record_number=} and {s=}"
+        )
+    content_length_16bw = s.content_length_B // 2
+    # assert (s.content_length_B % 2) == 0
+    return b_io.write(pack(">2i", record_number, content_length_16bw))
+
+
 # Need unused arguments to keep the same call signature for
 # different implementations of from_byte_stream and write_to_byte_stream
 class NullShape(Shape):
@@ -1642,9 +1702,15 @@ class NullShape(Shape):
         b_io: WriteableBinStream,
         s: Shape,
         i: int,
+        record_number: int | None = None,
+        include_header: bool = False,
     ) -> int:
-        """No op (see above)."""
-        return 0
+        n = 0  # Num bytes written
+        if include_header:
+            n += _try_write_shape_record_header_to_byte_stream(b_io, s, record_number)
+        n += b_io.write(pack("<i", s.shapeType))
+        # assert n == 12
+        return n
 
 
 _CanHaveBBox_shapeTypes = frozenset(
@@ -1776,6 +1842,8 @@ class _CanHaveBBox(Shape):
         b_io: WriteableBinStream,
         s: Shape,
         i: int,
+        record_number: int | None = None,
+        include_header: bool = False,
     ) -> int:
         # We use static methods here and below,
         # to support s only being an instance of the
@@ -1784,6 +1852,10 @@ class _CanHaveBBox(Shape):
         # sub classes.
 
         n = 0
+        if include_header:
+            n += _try_write_shape_record_header_to_byte_stream(b_io, s, record_number)
+
+        n += b_io.write(pack("<i", s.shapeType))
 
         if s.shapeType in _CanHaveBBox_shapeTypes:
             n += _CanHaveBBox._write_bbox_to_byte_stream(b_io, i, s.bbox)
@@ -1922,10 +1994,23 @@ class Point(Shape):
         # return Shape(shapeType=shapeType, points=[(x, y)], z=zs, m=ms, oid=oid)
 
     @staticmethod
-    def write_to_byte_stream(b_io: WriteableBinStream, s: Shape, i: int) -> int:
+    def write_to_byte_stream(
+        b_io: WriteableBinStream,
+        s: Shape,
+        i: int,
+        record_number: int | None = None,
+        include_header: bool = False,
+    ) -> int:
+
+        n = 0
+        if include_header:
+            n += _try_write_shape_record_header_to_byte_stream(b_io, s, record_number)
+
+        n += b_io.write(pack("<i", s.shapeType))
+
         # Serialize a single point
         x, y = s.points[0][0], s.points[0][1]
-        n = Point._write_x_y_to_byte_stream(b_io, x, y, i)
+        n += Point._write_x_y_to_byte_stream(b_io, x, y, i)
 
         # Write a single Z value
         if s.shapeType in PointZ_shapeTypes:
@@ -5637,7 +5722,7 @@ class ShpWriter(_WriterBase):
         offset: int | None = None,
         existing_content_length: int | None = None,
     ) -> tuple[int, int]:
-        """Appends s to the file.  Returns shape's offset and length in Bytes"""
+        """Appends s to the file.  Returns shape's offset and content length in Bytes"""
         if not isinstance(s, Shape):
             if isinstance(s, HasGeoInterface):
                 shape_dict = s.__geo_interface__
@@ -5687,22 +5772,19 @@ class ShpWriter(_WriterBase):
         #     if N is None:
         #         raise ValueError(f"Could not read all .Shp headers")
         #     index += N
-
+        offset = self.file.tell()
         # Write to file
-        return self._shp_record(s, record_number, existing_content_length)
+        return offset, self._shp_record(s, record_number) - 8
 
     def _shp_record(
         self,
         s: Shape,
         record_number: int | None = None,
-        existing_content_length: int | None = None,
-    ) -> tuple[int, int]:
-        """Writes s to the file.  Returns shape's offset and length in Bytes.
+    ) -> int:
+        """Writes s to the file.  Returns shape's offset and header+content length in Bytes.
         The file must already have .seeked to the start of the shape
         record's header.
         """
-
-        offset = self.file.tell()
 
         # Create an in-memory binary buffer to avoid
         # unnecessary seeks to files on disk
@@ -5712,22 +5794,15 @@ class ShpWriter(_WriterBase):
         # https://docs.python.org/3/library/io.html#io.BufferedWriter
         b_io: ReadWriteSeekableBinStream = io.BytesIO()
 
-        # Record header, containing: record number & Content length place holders
-        b_io.write(pack(">2i", -1, -1))
-
-        # Track number of content bytes written, excluding
-        # self.shpNum and length (t.b.c.)
-        content_length = 0
-
-        content_length += b_io.write(pack("<i", s.shapeType))
-
         # Support s being an instance of Shape (as per legacy behaviour),
         # not one of the newer shape-type specific subclasses of Shape.
         ShapeClass = SHAPE_CLASS_FROM_SHAPETYPE[s.shapeType]
-        content_length += ShapeClass.write_to_byte_stream(
+        content_length = ShapeClass.write_to_byte_stream(
             b_io=b_io,
             s=s,
             i=self.shpNum,
+            record_number=self.shpNum + 1 if record_number is None else record_number,
+            include_header=True,
         )
 
         # Shape Type
@@ -5750,30 +5825,12 @@ class ShpWriter(_WriterBase):
         if s.shapeType in PointZ_shapeTypes | _HasZ_shapeTypes:
             self._update_file_zbox(cast(_HasZ | PointZ, s))
 
-        # Finalize record length as 16-bit words
-        length_16bw = content_length // 2
-
-        # 4 bytes in is the content length field
-        # (where we wrote the -1 placeholder above)
-        b_io.seek(4)
-        b_io.write(pack(">i", length_16bw))
-
         # Flush to file.
         b_io.seek(0)
         N = self.file.write(b_io.read())
 
-        # The +8 is for the 8 byte record header
-        if N != content_length + 8:
-            msg = (
-                f"Num bytes written to buffer: {content_length + 8} "
-                f"different to num bytes written from buffer to file: {N}"
-            )
-            if self.strict:
-                raise ShapefileException(msg)
-            warnings.warn(msg)
-
         self._num_bytes_written += N
-        return offset, content_length
+        return content_length
 
 
 class ShxWriter(_WriterBase):
