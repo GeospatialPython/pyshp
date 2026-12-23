@@ -781,6 +781,12 @@ def test_reader_urls() -> None:
         )
 
 
+def test_reader_shz(tmp_path: Path) -> None:
+    shz = shutil.copyfile(shapefiles_dir / "blockgroups.zip", tmp_path / "test.shz")
+    with shapefile.Reader(shz) as sf:
+        assert len(sf) == 663
+
+
 def test_reader_zip() -> None:
     """
     Assert that Reader can open shapefiles inside a zipfile.
