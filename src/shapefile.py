@@ -1794,6 +1794,12 @@ class _CanHaveBBox(Shape):
         bbox: BBox | None = None,
         record_number: int | None = None,
     ) -> Shape | None:
+
+        if shapeType in SHAPETYPE_LOOKUP:
+            b_io.seek(4)
+        else:
+            (shapeType,) = unpack(">i", b_io.read(4))
+
         ShapeClass = cast(type[_CanHaveBBox], SHAPE_CLASS_FROM_SHAPETYPE[shapeType])
 
         kwargs: CanHaveBboxNoLinesKwargs = {"oid": oid, "record_number": record_number}
@@ -1972,6 +1978,11 @@ class Point(Shape):
         bbox: BBox | None = None,
         record_number: int | None = None,
     ) -> Shape | None:
+
+        if shapeType in SHAPETYPE_LOOKUP:
+            b_io.seek(4)
+        else:
+            (shapeType,) = unpack(">i", b_io.read(4))
         x, y = cls._x_y_from_byte_stream(b_io)
 
         if bbox is not None:
@@ -2613,6 +2624,25 @@ SHAPE_CLASS_FROM_SHAPETYPE: dict[int, type[NullShape | Point | _CanHaveBBox]] = 
     MULTIPOINTM: MultiPointM,
     MULTIPATCH: MultiPatch,
 }
+
+
+def shape_from_byte_stream(
+    b_io: ReadSeekableBinStream,
+    next_shape_pos: int,
+    oid: int | None = None,
+    bbox: BBox | None = None,
+    record_number: int | None = None,
+) -> Shape | None:
+    (shapeType,) = unpack("<i", b_io.read(4))
+    ShapeClass = SHAPE_CLASS_FROM_SHAPETYPE[shapeType]
+    return ShapeClass.from_byte_stream(
+        shapeType=-(1 << 31),
+        b_io=b_io,
+        next_shape_pos=next_shape_pos,
+        oid=oid,
+        bbox=bbox,
+        record_number=record_number,
+    )
 
 
 class _Record(list[RecordValue]):
