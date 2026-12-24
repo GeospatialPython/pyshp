@@ -1334,7 +1334,11 @@ class Shape:
 
         ms_found = True
         if m:
-            self.m: Sequence[float | None] = [_ensure_within_bounds(x) for x in m]
+            self.m: Sequence[float | None]
+            if self.shapeType in PointM_shapeTypes:
+                self.m = (_ensure_within_bounds(m[0]),)
+            else:
+                self.m = [_ensure_within_bounds(x) for x in m]
         elif self.shapeType in _HasM_shapeTypes:
             i_m = 3 if self.shapeType in _HasZ_shapeTypes | PointZ_shapeTypes else 2
             self.m = [_m_from_point(p, i_m) for p in self.points]
@@ -1346,7 +1350,11 @@ class Shape:
 
         zs_found = True
         if z:
-            self.z: Sequence[float] = _Array[float]("d", z)
+            self.z: Sequence[float]
+            if self.shapeType in PointZ_shapeTypes:
+                self.z = (z[0],)
+            else:
+                self.z = _Array[float]("d", z)
         elif self.shapeType in _HasZ_shapeTypes:
             self.z = _Array[float]("d", (_z_from_point(p) for p in self.points))
         elif self.shapeType == POINTZ:
@@ -5616,7 +5624,15 @@ class ShpWriter(_WriterBase):
         self.strict = strict
 
         # Assumes self.file_size_B set by _WriterBase.__init__
-        if self.file_size_B == 0:
+
+        if self.file_size_B < 0:
+            raise ValueError(
+                f"Negative file size: {self.file_size_B} from {self.file}. Custom file object? "
+            )
+
+        started_empty = self.file_size_B == 0
+
+        if started_empty:
             _reserve_bytes_for_shp_or_shx_header(self.file)
             self.shapeType: int | None = shapeType
             # Geometry record offsets and lengths for writing shx file.
@@ -5625,13 +5641,13 @@ class ShpWriter(_WriterBase):
             self._zbox: ZBox | None = None
             self._mbox: MBox | None = None
             self._num_bytes_written: int = 100
-            return
-        if self.file_size_B < 0:
-            raise ValueError(
-                f"Negative file size: {self.file_size_B} from {self.file}. Custom file object? "
-            )
+            self._header()
 
         self.shp_reader = ShpReader(shp=self.file, strict=self.strict)
+
+        if started_empty:
+            return
+
         # Currently it doesn't.  But if ShpReader - given an externally
         # managed file object - ever needs to do any other clean up
         # (have ShpReader.close called), add here:
@@ -5751,8 +5767,23 @@ class ShpWriter(_WriterBase):
         index: int | None = None,
         offset: int | None = None,
         existing_content_length: int | None = None,
+        record_number: int | None = None,
     ) -> tuple[int, int]:
-        """Appends s to the file.  Returns shape's offset and content length in Bytes"""
+        """Writes s to the file, by default appending to the end.
+        If index is specified as that of an existing shape record,
+        and if when encoded, s has exactly the same length in bytes
+        the existing shape at index is overwritten.
+        If offset and existing_content_length are both specified (e.g.
+        from a .shx file) all the shape record headers in the .shp file,
+        do not need to be read.
+        If record_number is not specified, it is set to either index+1
+        if index is given, or the current shape record count.
+        record_number relates to the file - to use either the old shape's
+        record_number of new shape's record number, specify it directly,
+        e.g. record_number=s.record_number.
+
+        Returns s's offset and content length in Bytes.
+        """
         if not isinstance(s, Shape):
             if isinstance(s, HasGeoInterface):
                 shape_dict = s.__geo_interface__
@@ -5768,21 +5799,50 @@ class ShpWriter(_WriterBase):
 
         shp_header_info: ShapeHeaderInfo | None = None
 
+        if index is None or index == self.shpNum:
+            self.shpNum += 1  # "Record numbers begin at 1." (page 5 of the ESRI spec).
+
+            self.file.seek(0, 2)
+            offset = self.file.tell()
+
+            if record_number is None:
+                record_number = self.shpNum
+
+            N = self._shp_record(s, record_number=record_number)
+
+            self._num_bytes_written += N
+
+            return offset, N - 8
+
         if offset is None:
-            if index is not None:
-                shp_header_info = self.shp_reader.shape_header(index)
+            shp_header_info = self.shp_reader.shape_header(index)
             if shp_header_info is not None:
                 offset = shp_header_info.offset
 
         if existing_content_length is None:
-            if index is not None:
-                shp_header_info = self.shp_reader.shape_header(index)
+            shp_header_info = self.shp_reader.shape_header(index)
             if shp_header_info is not None:
                 existing_content_length = shp_header_info.length_B
 
-        if offset is not None:
-            self.file.seek(offset)
+        if existing_content_length != s.content_length_B:
+            raise ValueError(
+                f"Shape to write: {s} must encode to exactly the same number of bytes "
+                f"as the previous one being overwritten ({existing_content_length}) "
+                f"but it would need: {s.content_length_B} bytes. "
+            )
 
+        if offset is None:
+            raise ValueError(
+                "It was not possible to find the position in the .shp file to write to "
+                f"from the provided args: {index=!r}, {offset=!r} "
+            )
+
+        self.file.seek(offset)
+
+        if record_number is None:
+            record_number = index + 1
+
+        return offset, self._shp_record(s, record_number=record_number) - 8
         # if (index is not None
         #     and 0 <= index < self.shpNum
         #     and existing_content_length == content_length
@@ -5791,20 +5851,6 @@ class ShpWriter(_WriterBase):
         #     # Overwriting
         #     record_number = index + 1
         # else: # Appending
-        self.shpNum += 1  # "Record numbers begin at 1." (page 5 of the ESRI spec).
-        record_number = self.shpNum
-
-        # record_number = None if index is None else index + 1
-
-        # if index < 0:
-        #     self.shp_reader.cache_all_headers()
-        #     N = self.shp_reader.numShapes
-        #     if N is None:
-        #         raise ValueError(f"Could not read all .Shp headers")
-        #     index += N
-        offset = self.file.tell()
-        # Write to file
-        return offset, self._shp_record(s, record_number) - 8
 
     def _shp_record(
         self,
@@ -5831,7 +5877,7 @@ class ShpWriter(_WriterBase):
             b_io=b_io,
             s=s,
             i=self.shpNum,
-            record_number=self.shpNum + 1 if record_number is None else record_number,
+            record_number=record_number,
             include_header=True,
         )
 
@@ -5858,8 +5904,12 @@ class ShpWriter(_WriterBase):
         # Flush to file.
         b_io.seek(0)
         N = self.file.write(b_io.read())
+        if N != content_length:
+            raise ShapefileException(
+                f"Wrote a different number of bytes to file: {N}, "
+                f"than were written to buffer: {content_length}"
+            )
 
-        self._num_bytes_written += N
         return content_length
 
 

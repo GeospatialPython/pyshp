@@ -12,7 +12,7 @@ from datetime import date
 from typing import Any, Literal, TypedDict, TypeVar
 
 import pytest
-from hypothesis import HealthCheck, given, settings  # , reproduce_failure
+from hypothesis import HealthCheck, given, reject, settings  # , reproduce_failure
 from hypothesis.strategies import (
     SearchStrategy,
     booleans,
@@ -71,6 +71,41 @@ pointz = builds(
     m=ms,
     oid=oid,
 )
+
+
+@composite
+def indices(
+    draw: Any,
+    seq_length: int,
+    min_value: int = 1,
+    always_include_zero: bool = True,
+    num_parts: int | None = None,
+) -> list[int]:
+    s = [0] if always_include_zero else []
+    if len(s) > seq_length:
+        raise ValueError(f"{seq_length=}, {s=}")
+    elif len(s) == seq_length:
+        return s
+    ints_st = integers(min_value=min_value, max_value=seq_length - 1)
+    if num_parts is None:
+        indexes = draw(
+            sets(
+                ints_st,
+            )
+        )
+    elif num_parts <= seq_length - min_value:
+        indexes = draw(
+            sets(
+                ints_st,
+                min_size=num_parts,
+                max_size=num_parts,
+            )
+        )
+    else:
+        reject()
+    s.extend(indexes)
+    s.sort()
+    return s
 
 
 def coords_2D_list(
@@ -355,16 +390,16 @@ def test_PolylineZ_roundtrips(
 
 # Relies on Shape._ensure_polygon_rings_closed to close the Polygons
 polygon = builds(
-    shp.Polygon, lines=lists(lists(tuples(xs, ys), min_size=1), min_size=1), oid=oid
+    shp.Polygon, lines=lists(lists(tuples(xs, ys), min_size=3), min_size=1), oid=oid
 )
 polygonm = builds(
     shp.PolygonM,
-    lines=lists(lists(tuples(xs, ys, ms), min_size=1), min_size=1),
+    lines=lists(lists(tuples(xs, ys, ms), min_size=3), min_size=1),
     oid=oid,
 )
 polygonz = builds(
     shp.PolygonZ,
-    lines=lists(lists(tuples(xs, ys, zs, ms), min_size=1), min_size=1),
+    lines=lists(lists(tuples(xs, ys, zs, ms), min_size=3), min_size=1),
     oid=oid,
 )
 
@@ -463,7 +498,7 @@ def multipatch_from_xyzms_and_types(
 
 multipatch = builds(
     multipatch_from_xyzms_and_types,
-    lists(tuples(lists(tuples(xs, ys, zs, ms), min_size=1), part_types), min_size=1),
+    lists(tuples(lists(tuples(xs, ys, zs, ms), min_size=3), part_types), min_size=1),
     oid,
 )
 
@@ -532,6 +567,21 @@ shapes = one_of(
 )
 
 
+@pytest.mark.hypothesis
+@given(shape=shapes)
+def test_shape_size_calculation(
+    shape: ShapeSubClassT,
+) -> None:
+    stream = io.BytesIO()
+    header_plus_content_length_B = shape.write_to_byte_stream(
+        b_io=stream,
+        s=shape,
+        i=0,
+        include_header=False,
+    )
+    assert header_plus_content_length_B == shape.content_length_B
+
+
 def code_and_shape_strategy_from_item(
     item: tuple[int, tuple[str, SearchStrategy[ShapeT]]],
 ) -> SearchStrategy[tuple[int, list[ShapeT]]]:
@@ -555,19 +605,91 @@ codes_and_shapes_strategies = [
 codes_and_shapes = one_of(codes_and_shapes_strategies)
 
 
-@pytest.mark.hypothesis
-@given(shape=shapes)
-def test_shape_size_calculation(
-    shape: ShapeSubClassT,
-) -> None:
-    stream = io.BytesIO()
-    header_plus_content_length_B = shape.write_to_byte_stream(
-        b_io=stream,
-        s=shape,
-        i=0,
-        include_header=False,
+def _scramble(
+    draw: Any, shape: ShapeT, oid: int, code: int, point_strat: SearchStrategy[Any]
+) -> shp.Shape:
+
+    num_points, num_parts = len(shape.points), len(shape.parts)
+    points = [draw(point_strat) for _ in range(num_points)]
+
+    if code in shp.Point_shapeTypes | shp.MultiPoint_shapeTypes:
+        max_part_index = -1
+    elif code in shp.Polyline_shapeTypes:
+        max_part_index = num_points - 2
+    else:  # Polygon or Multipatch.  Parts need at leat 3 points.
+        max_part_index = num_points - 3
+
+    parts: None | list[int]
+    if max_part_index <= -1:
+        parts = None
+    else:
+        parts = draw(
+            indices(
+                seq_length=max_part_index + 1,
+                always_include_zero=False,
+                min_value=0,
+                num_parts=num_parts,
+            )
+        )
+
+    if code == shp.MULTIPATCH:
+        partTypes = [draw(integers(min_value=0, max_value=5)) for _ in range(num_parts)]
+    else:
+        partTypes = None
+
+    return shp.Shape(shapeType=code, points=points, parts=parts, partTypes=partTypes)
+
+
+@composite
+def expected_shapes_scrambled_and_indices(
+    draw: Any,
+) -> tuple[int, list[ShapeT], list[ShapeT], list[int]]:
+    code, expected = draw(codes_and_shapes)
+    N = len(expected)
+    scrambled = list(expected)
+    indices_of_scrambled = draw(
+        indices(seq_length=N, min_value=0, always_include_zero=False)
     )
-    assert header_plus_content_length_B == shape.content_length_B
+    point_strat: SearchStrategy[Any]
+    if code in shp._HasZ_shapeTypes | shp.PointZ_shapeTypes:
+        point_strat = tuples(xs, ys)
+    elif code in shp._HasM_shapeTypes | shp.PointM_shapeTypes:
+        point_strat = tuples(xs, ys, ms)
+    else:
+        point_strat = tuples(xs, ys, zs, ms)
+
+    for i in indices_of_scrambled:
+        shape = scrambled[i]
+        oid_ = draw(oid)
+        if shape.shapeType == shp.NULL:
+            scrambled[i] = shp.NullShape(oid=oid_)
+            continue
+        scrambled[i] = _scramble(
+            draw, shape, oid=oid_, code=code, point_strat=point_strat
+        )
+
+    return code, expected, scrambled, indices_of_scrambled
+
+
+@pytest.mark.hypothesis
+@given(expected_shapes_scrambled_and_indices=expected_shapes_scrambled_and_indices())
+def _test_shapes_scrambler(
+    expected_shapes_scrambled_and_indices: tuple[
+        int, list[ShapeT], list[ShapeT], list[int]
+    ],
+) -> None:
+    code, ex, scr, indices = expected_shapes_scrambled_and_indices
+    if not indices:
+        return
+    for i in indices:
+        s1, s2 = ex[i], scr[i]
+        assert len(s1.points) == len(s2.points)
+        assert len(s1.parts) == len(s2.parts)
+        if s1.shapeType == 0:
+            continue
+        if s1.shapeType == 31:
+            assert len(s1.partTypes) == len(s2.partTypes)
+        assert s1.content_length_B == s2.content_length_B
 
 
 def _assert_actual_matches_expected_shapes(
@@ -626,7 +748,7 @@ def _assert_reader_matches_expected_shapes(
     code_ex: int,
     expected_shapes: Iterable[ShapeT],
 ) -> None:
-    assert r.shapeType == code_ex
+    assert r.shapeType in (code_ex, shp.NULL)
     _assert_actual_matches_expected_shapes(r.shapes(), expected_shapes, code_ex)
 
 
@@ -645,6 +767,30 @@ def test_shp_reader_writer_roundtrip(
 
     with shp.ShpReader(shp=stream, strict=True) as r:
         _assert_reader_matches_expected_shapes(r, code_ex, expected_shapes)
+
+
+@pytest.mark.hypothesis
+@given(expected_shapes_scrambled_and_indices=expected_shapes_scrambled_and_indices())
+def test_shp_writer_overwriting_records_roundtrip(
+    expected_shapes_scrambled_and_indices: tuple[
+        int, list[ShapeT], list[ShapeT], list[int]
+    ],
+) -> None:
+
+    code, expected, scrambled, overwrite_indices = expected_shapes_scrambled_and_indices
+
+    stream = io.BytesIO()
+
+    w = shp.ShpWriter(shp=stream, strict=True)
+    for shape in scrambled:
+        w.shape(shape)
+
+    for i in overwrite_indices:
+        w.shape(expected[i], index=i)
+    w.close()
+
+    with shp.ShpReader(shp=stream, strict=True) as r:
+        _assert_reader_matches_expected_shapes(r, code, expected)
 
 
 @pytest.mark.hypothesis
@@ -1342,16 +1488,11 @@ def codes_codecs_fields_shapes_and_records_plus_splits(
     )
     num_fields = len(fields)
     N = len(shapes)
-    field_splits = [0]
-    shape_rec_splits = [0]
-
-    for s, ub in zip([field_splits, shape_rec_splits], [num_fields, N]):
-        if ub >= 2:
-            s.extend(
-                draw(sets(integers(min_value=1, max_value=ub - 1), max_size=ub - 1))
-            )
-        s.append(ub)
-        s.sort()
+    field_splits = draw(indices(seq_length=num_fields))
+    # Append length so we can use pairwise and slicing.
+    field_splits.append(num_fields)
+    shape_rec_splits = draw(indices(seq_length=N))
+    shape_rec_splits.append(N)
 
     return (
         code,
