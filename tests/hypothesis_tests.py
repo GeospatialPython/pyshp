@@ -616,7 +616,7 @@ def _scramble(
         max_part_index = -1
     elif code in shp.Polyline_shapeTypes:
         max_part_index = num_points - 2
-    else:  # Polygon or Multipatch.  Parts need at leat 3 points.
+    else:  # Polygon or Multipatch.  Parts need at least 3 points.
         max_part_index = num_points - 3
 
     parts: None | list[int]
@@ -1491,7 +1491,7 @@ def codes_codecs_fields_shapes_and_records_plus_splits(
     field_splits = draw(indices(seq_length=num_fields))
     # Append length so we can use pairwise and slicing.
     field_splits.append(num_fields)
-    shape_rec_splits = draw(indices(seq_length=N))
+    shape_rec_splits = draw(indices(seq_length=N, always_include_zero=False))
     shape_rec_splits.append(N)
 
     return (

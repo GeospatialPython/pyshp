@@ -3916,6 +3916,13 @@ class ShpReader(_HasExitStack):
         )
         _check_file_length(self.shp_file_size_B, self.file_size_B, self.file, self._ctx)
 
+    def update_file_size(self, val: int | None = None) -> None:
+        """Call this after appending to or truncating the underlying file."""
+        if val is None:
+            self.file.seek(0, 2)
+            val = self.file.tell()
+        self.file_size_B = val
+
     def flag_cache_as_incomplete(self) -> None:
         self._cache_fully_populated = False
 
@@ -3995,6 +4002,10 @@ class ShpReader(_HasExitStack):
 
         header_info = ShapeHeaderInfo(offset, shp_length_B, recNum)
 
+        # TODO: Handle self.file_size_B being old, and out of date.
+        # E.g. when ShpReader was created by a ShpWriter, that has now
+        # written extra shape records to the file, that the ShpReader
+        # doesn't know about yet.
         if header_info._next_offset() > self.file_size_B:
             msg = (
                 f"At offset: {offset} in .shp file, got claimed record num: {recNum} "
@@ -4112,9 +4123,8 @@ class ShpReader(_HasExitStack):
         if not self._headers_cache_has_no_missing_indices():
             return None
 
-        self.file.seek(0, 2)
-        file_size_B = self.file.tell()
-        if file_size_B != self._last_file_size_at_EOF_B:
+        self.update_file_size()
+        if self.file_size_B != self._last_file_size_at_EOF_B:
             # Even though the cache is the same size as our previous known value
             # for self.numShapes, since then the file size has changed and we
             # haven't reread the headers to EOF, so we can no longer be sure
@@ -4123,11 +4133,13 @@ class ShpReader(_HasExitStack):
         # Henceforth there still remain edge cases, such as when a large record has
         # been deleted (and the deleter expired it from this ShpReader's cache)
         # and that freed up space has been overwritten by more than one smaller
-        # records, needing exactly the same space, but only one of these smaller
+        # record, needing exactly the same space, but only one of these smaller
         # records has been read in to the cache so far - we haven't actually
-        # hit EOF again, and the old _last_index and _last_offsets are correct.
-        # It is intended that Writers owning this Reader instance will call
-        # self.mark
+        # hit EOF again, and the old _last_index_at_EOF and _last_offset_at_EOF
+        # are coincidentally correct.
+        # Therefore Writers owning this Reader instance and mutating the
+        # underlying file must call self.flag_cache_as_incomplete (and
+        # self.update_file_size to avoid other errors).
 
         return N
 
@@ -5811,6 +5823,9 @@ class ShpWriter(_WriterBase):
             N = self._shp_record(s, record_number=record_number)
 
             self._num_bytes_written += N
+
+            self.shp_reader.flag_cache_as_incomplete()
+            self.shp_reader.update_file_size(offset + N)
 
             return offset, N - 8
 
