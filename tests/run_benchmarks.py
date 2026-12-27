@@ -59,7 +59,7 @@ def open_shapefile_with_PyShp(target: str | PathLike[Any]) -> None:
 
 
 def write_shapefile_with_PyShp(target: str | PathLike[Any]) -> None:
-    with TempF("wb") as shp, TempF("wb") as dbf, TempF("wb") as shx:
+    with TempF("r+b") as shp, TempF("r+b") as dbf, TempF("r+b") as shx:
         w = shapefile.Writer(shp=shp, dbf=dbf, shx=shx, strict=False)
         for field in fields[target]:
             w.field(*field)
@@ -67,6 +67,7 @@ def write_shapefile_with_PyShp(target: str | PathLike[Any]) -> None:
             w.shape(cast(shapefile.Shape, shapeRecord.shape))
             record = cast(Iterable[shapefile.RecordValue], shapeRecord.record)
             w.record(*record)
+        w.close()
 
 
 SHAPEFILES = {
