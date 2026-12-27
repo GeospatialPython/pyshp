@@ -785,7 +785,7 @@ def test_shp_writer_overwriting_records_roundtrip(
         w.shape(shape)
 
     for i in overwrite_indices:
-        w.shape(expected[i], index=i)
+        w.overwrite_shape(expected[i], index=i)
     w.close()
 
     with shp.ShpReader(shp=stream, strict=True) as r:

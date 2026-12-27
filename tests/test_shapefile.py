@@ -1911,6 +1911,7 @@ def _test_writer_shp_only_using_reader(shp: Any) -> None:
         assert (reader.numRecords, reader.numShapes) == (None, 0)
         # numShapes is unknown in the absence of shx file
         assert len(reader.shapes()) == 1
+    return None
 
 
 def test_write_shp_only(tmp_path: Path) -> None:
@@ -1920,13 +1921,13 @@ def test_write_shp_only(tmp_path: Path) -> None:
     creates just a shp file.
     """
     filename = str(tmp_path / "test")
-    _test_writer_shp_only(filename + ".shp")
+    writer = _test_writer_shp_only(filename + ".shp")
 
+    assert writer.shp.closed is True
     # assert test.shp exists
     assert os.path.exists(filename + ".shp")
-    writer = _test_writer_shp_only_using_reader(filename + ".shp")
-    assert writer.shp.closed is True
-    
+    _test_writer_shp_only_using_reader(filename + ".shp")
+
     # assert test.shx does not exist
     assert not os.path.exists(filename + ".shx")
 

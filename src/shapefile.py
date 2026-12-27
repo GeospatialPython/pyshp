@@ -1657,6 +1657,22 @@ still included but were encoded as GeoJSON exterior rings instead of holes."
                     index += len(ext_or_hole)
         return Shape(shapeType=shapeType, points=points, parts=parts)
 
+    @classmethod
+    def _from_geo_interface_or_dict(
+        cls, s: HasGeoInterface | GeoJSONHomogeneousGeometryObject
+    ) -> Shape:
+        if isinstance(s, HasGeoInterface):
+            shape_dict = s.__geo_interface__
+        elif isinstance(s, dict):  # TypedDict is a dict at runtime
+            shape_dict = s
+        else:
+            raise TypeError(
+                "Can only write Shape objects, GeoJSON dictionaries, "
+                "or objects with the __geo_interface__, "
+                f"not: {s}"
+            )
+        return cls._from_geojson(shape_dict)
+
 
 def _try_write_shape_record_header_to_byte_stream(
     b_io: WriteableBinStream,
@@ -5642,13 +5658,11 @@ class ShpWriter(_WriterBase):
                 f"Negative file size: {self.file_size_B} from {self.file}. Custom file object? "
             )
 
-
         self.shp_reader: ShpReader | None = None
         try:
-            
             self.shp_reader = ShpReader(shp=self.file, strict=self.strict)
             # started_empty = self.file_size_B == 0
-        except:
+        except (AttributeError, io.UnsupportedOperation):
             # if started_empty:
             _reserve_bytes_for_shp_or_shx_header(self.file)
             self.shapeType: int | None = shapeType
@@ -5777,77 +5791,74 @@ class ShpWriter(_WriterBase):
     def shape(
         self,
         s: Shape | HasGeoInterface | GeoJSONHomogeneousGeometryObject,
-        index: int | None = None,
+        record_number: int | None = None,
+    ) -> tuple[int, int]:
+        """Appends s to the file.
+        First coerces s to a Shape.
+        Returns s's offset and content length in Bytes.
+        """
+        if not isinstance(s, Shape):
+            s = Shape._from_geo_interface_or_dict(s)
+
+        self.shpNum += 1  # "Record numbers begin at 1." (page 5 of the ESRI spec).
+
+        self.file.seek(0, 2)
+        offset = self.file.tell()
+
+        if record_number is None:
+            record_number = self.shpNum
+
+        N = self._shp_record(s, record_number=record_number)
+
+        self._num_bytes_written += N
+
+        if self.shp_reader is not None:
+            self.shp_reader.flag_cache_as_incomplete()
+            self.shp_reader.update_file_size(offset + N)
+
+        return offset, N - 8
+
+    def overwrite_shape(
+        self,
+        s: Shape,
+        index: int,
         offset: int | None = None,
         existing_content_length: int | None = None,
         record_number: int | None = None,
     ) -> tuple[int, int]:
-        """Writes s to the file, by default appending to the end.
-        If index is specified as that of an existing shape record,
-        and if when encoded, s has exactly the same length in bytes
-        the existing shape at index is overwritten.
+        """Overwrites the shape at position index with s,
+        a shape that encodes to exactly the same length in bytes.
         If offset and existing_content_length are both specified (e.g.
-        from a .shx file) all the shape record headers in the .shp file,
-        do not need to be read.
+        from a .shx file) all the preceding shape record headers in
+        the .shp file, do not need to be read (if not cached).
         If record_number is not specified, it is set to either index+1
         if index is given, or the current shape record count.
         record_number relates to the file - to use either the old shape's
-        record_number of new shape's record number, specify it directly,
+        record_number, or the new shape's record number, specify it directly,
         e.g. record_number=s.record_number.
 
         Returns s's offset and content length in Bytes.
         """
-        if not isinstance(s, Shape):
-            if isinstance(s, HasGeoInterface):
-                shape_dict = s.__geo_interface__
-            elif isinstance(s, dict):  # TypedDict is a dict at runtime
-                shape_dict = s
-            else:
-                raise TypeError(
-                    "Can only write Shape objects, GeoJSON dictionaries, "
-                    "or objects with the __geo_interface__, "
-                    f"not: {s}"
-                )
-            s = Shape._from_geojson(shape_dict)
 
         shp_header_info: ShapeHeaderInfo | None = None
 
-        if index is None or index == self.shpNum:
-            self.shpNum += 1  # "Record numbers begin at 1." (page 5 of the ESRI spec).
+        if offset is None and self.shp_reader is not None:
+            shp_header_info = self.shp_reader.shape_header(index)
+            if shp_header_info is not None:
+                offset = shp_header_info.offset
 
-            self.file.seek(0, 2)
-            offset = self.file.tell()
+        if existing_content_length is None and self.shp_reader is not None:
+            shp_header_info = self.shp_reader.shape_header(index)
+            if shp_header_info is not None:
+                existing_content_length = shp_header_info.length_B
 
-            if record_number is None:
-                record_number = self.shpNum
-
-            N = self._shp_record(s, record_number=record_number)
-
-            self._num_bytes_written += N
-            
-            if self.shp_reader is not None:
-                self.shp_reader.flag_cache_as_incomplete()
-                self.shp_reader.update_file_size(offset + N)
-
-            return offset, N - 8
-
-        if self.shp_reader is None and (offset is None or existing_content_length is None):
+        if offset is None and existing_content_length is None:
             raise ValueError(
                 "If none given, need readable file to get offset "
                 "or check existing shape-rec's content length, "
                 f"before overwriting existing shape-recs. {self.file=}. "
                 f"Got {offset=} & {existing_content_length=})"
             )
-
-        if offset is None:
-            shp_header_info = self.shp_reader.shape_header(index)
-            if shp_header_info is not None:
-                offset = shp_header_info.offset
-
-        if existing_content_length is None:
-            shp_header_info = self.shp_reader.shape_header(index)
-            if shp_header_info is not None:
-                existing_content_length = shp_header_info.length_B
 
         if existing_content_length != s.content_length_B:
             raise ValueError(
@@ -5868,14 +5879,7 @@ class ShpWriter(_WriterBase):
             record_number = index + 1
 
         return offset, self._shp_record(s, record_number=record_number) - 8
-        # if (index is not None
-        #     and 0 <= index < self.shpNum
-        #     and existing_content_length == content_length
-        #     and self.shp_reader.shape(index).shapeType == s.shapeType
-        #     ):
-        #     # Overwriting
-        #     record_number = index + 1
-        # else: # Appending
+
 
     def _shp_record(
         self,
