@@ -27,7 +27,6 @@ from hypothesis.strategies import (
     none,
     one_of,
     sampled_from,
-    sets,
     text,
     tuples,
 )
@@ -77,35 +76,39 @@ pointz = builds(
 def indices(
     draw: Any,
     seq_length: int,
-    min_value: int = 1,
-    always_include_zero: bool = True,
+    min_value: int = 0,
     num_parts: int | None = None,
 ) -> list[int]:
-    s = [0] if always_include_zero else []
-    if len(s) > seq_length:
-        raise ValueError(f"{seq_length=}, {s=}")
-    elif len(s) == seq_length:
-        return s
+
+    if seq_length == 0:
+        return []
+
+    if seq_length == 1 and min_value >= seq_length:
+        return []
+
     ints_st = integers(min_value=min_value, max_value=seq_length - 1)
+    retval: list[int]
     if num_parts is None:
-        indexes = draw(
-            sets(
+        retval = draw(
+            lists(
                 ints_st,
+                unique=True,
             )
         )
     elif num_parts <= seq_length - min_value:
-        indexes = draw(
-            sets(
+        retval = draw(
+            lists(
                 ints_st,
+                unique=True,
                 min_size=num_parts,
                 max_size=num_parts,
             )
         )
     else:
+        # Not enough indices to choose num_parts of them
         reject()
-    s.extend(indexes)
-    s.sort()
-    return s
+    retval.sort()
+    return retval
 
 
 def coords_2D_list(
@@ -626,8 +629,6 @@ def _scramble(
         parts = draw(
             indices(
                 seq_length=max_part_index + 1,
-                always_include_zero=False,
-                min_value=0,
                 num_parts=num_parts,
             )
         )
@@ -647,9 +648,7 @@ def expected_shapes_scrambled_and_indices(
     code, expected = draw(codes_and_shapes)
     N = len(expected)
     scrambled = list(expected)
-    indices_of_scrambled = draw(
-        indices(seq_length=N, min_value=0, always_include_zero=False)
-    )
+    indices_of_scrambled = draw(indices(seq_length=N))
     point_strat: SearchStrategy[Any]
     if code in shp._HasZ_shapeTypes | shp.PointZ_shapeTypes:
         point_strat = tuples(xs, ys)
@@ -1237,29 +1236,16 @@ def _write_records_to_strict(
     field_indices: Container[int],
     records: Iterable[Rec],
     del_flags: Iterable[bool],
-    use_del_flags: bool = False,
-) -> list[tuple[bool, Rec]]:
-
-    written_records = []
-    if use_del_flags:
-
-        def write_rec(del_flag: bool, rec: Rec) -> None:
-            w._record(rec, set_deletion_flag=del_flag)
-    else:
-
-        def write_rec(del_flag: bool, rec: Rec) -> None:
-            w.record(*rec)
+) -> Iterator[Rec | None]:
 
     for del_flag, record in zip(del_flags, records):
         rec = tuple(val for i, val in enumerate(record) if i in field_indices)
         try:
-            write_rec(del_flag, rec)
+            w._record(rec, set_deletion_flag=del_flag)
         except shp.DbfStringDataLoss:
-            pass
+            yield None
         else:
-            written_records.append((del_flag, rec))
-
-    return written_records
+            yield rec
 
 
 def _write_fields_and_records_to_strict(
@@ -1267,7 +1253,6 @@ def _write_fields_and_records_to_strict(
     fields: list[FieldsKwargs],
     records: list[Rec],
     del_flags: list[bool],
-    use_del_flags: bool = False,
 ) -> tuple[list[FieldsKwargs], list[tuple[bool, Rec]]] | tuple[None, None]:
 
     field_indices, written_fields = set(), []
@@ -1284,9 +1269,13 @@ def _write_fields_and_records_to_strict(
     if not field_indices:
         return None, None
 
-    written_records = _write_records_to_strict(
-        w, field_indices, records, del_flags, use_del_flags
-    )
+    written_records = [
+        (del_flag, result)
+        for del_flag, result in zip(
+            del_flags, _write_records_to_strict(w, field_indices, records, del_flags)
+        )
+        if result is not None
+    ]
 
     return written_fields, written_records
 
@@ -1323,7 +1312,6 @@ def test_dbf_reader_writer_roundtrip(
         fields,
         records,
         del_flags,
-        use_del_flags=True,
     )
 
     if not written_fields or written_records is None:
@@ -1404,7 +1392,6 @@ def test_shapefile_writer_reader_iterShapeRecords(
         fields,
         records,
         del_flags,
-        use_del_flags=True,
     )
 
     if not written_fields or written_records is None:
@@ -1489,10 +1476,7 @@ def codes_codecs_fields_shapes_and_records_plus_splits(
     num_fields = len(fields)
     N = len(shapes)
     field_splits = draw(indices(seq_length=num_fields))
-    # Append length so we can use pairwise and slicing.
-    field_splits.append(num_fields)
-    shape_rec_splits = draw(indices(seq_length=N, always_include_zero=False))
-    shape_rec_splits.append(N)
+    shape_rec_splits = draw(indices(min_value=1, seq_length=N))
 
     return (
         code,
@@ -1551,8 +1535,6 @@ def test_shapefile_multiple_writers_reader_iterShapeRecords(
     written_fields = []
     written_field_indices = set()
 
-    indexed_fields_it = enumerate(fields)
-
     w = shp.Writer(
         shapeType=code_ex,
         encoding=encoding,
@@ -1562,25 +1544,23 @@ def test_shapefile_multiple_writers_reader_iterShapeRecords(
     )
 
     with ignore_warnings(shp.PossibleDataLoss):
-        for start, end in itertools.pairwise(field_splits):
-            for i, field in itertools.islice(indexed_fields_it, end - start):
-                try:
-                    w.field(**field)
-                except shp.DbfStringDataLoss:
-                    pass
-                else:
-                    written_fields.append(field)
-                    written_field_indices.add(i)
-            if end == field_splits[-1]:
-                break
-            w.close()
-            w = shp.Writer(
-                shapeType=code_ex,
-                encoding=encoding,
-                strict=True,
-                require_fields=False,
-                **streams,  # type: ignore[arg-type]
-            )
+        for i, field in enumerate(fields):
+            try:
+                w.field(**field)
+            except shp.DbfStringDataLoss:
+                pass
+            else:
+                written_fields.append(field)
+                written_field_indices.add(i)
+            if i in field_splits:
+                w.close()
+                w = shp.Writer(
+                    shapeType=code_ex,
+                    encoding=encoding,
+                    strict=True,
+                    require_fields=False,
+                    **streams,  # type: ignore[arg-type]
+                )
         #
 
         if not written_fields:
@@ -1589,38 +1569,49 @@ def test_shapefile_multiple_writers_reader_iterShapeRecords(
             except shp.dbfFileException:
                 pass
             return
+        shapes_it, recs_it = iter(shapes), iter(records)
+        N = len(shapes)
 
-        records_it = iter(records)
-        shapes_it = iter(shapes)
-        del_flags_it = iter(del_flags)
-        for start, end in itertools.pairwise(shape_rec_splits):
+        for start, end in itertools.pairwise(
+            itertools.chain([0], shape_rec_splits, [N])
+        ):
+            if start in shape_rec_splits:
+                w.close()
+                w = shp.Writer(
+                    shapeType=code_ex,
+                    encoding=encoding,
+                    strict=True,
+                    **streams,  # type: ignore[arg-type]
+                )
+
+            flags = del_flags[start:end]
             n = end - start
-
-            recs_and_del_flags = _write_records_to_strict(
-                w.dbf_writer,
-                written_field_indices,
-                itertools.islice(records_it, n),
-                itertools.islice(del_flags_it, n),
-                True,
-            )
-            written_records.extend(recs_and_del_flags)
-
-            for shape, (del_flag, record) in zip(
-                itertools.islice(shapes_it, n), recs_and_del_flags
+            for shape, del_flag, rec_result in itertools.islice(
+                zip(
+                    shapes_it,
+                    flags,
+                    _write_records_to_strict(
+                        w.dbf_writer,
+                        written_field_indices,
+                        recs_it,
+                        flags,
+                    ),
+                ),
+                n,
             ):
+                if rec_result is None:
+                    continue
+                written_records.append((del_flag, rec_result))
+
                 w.shape(shape)  # Always write shapes, so we can test if they're skipped
                 written_shapes.append(shape)
                 if not del_flag:
                     expected_shapes.append(shape)
-                    expected_records.append((del_flag, record))
+                    expected_records.append((del_flag, rec_result))
             #
-
-            w.close()
-            if end == shape_rec_splits[-1]:
-                break
-            w = shp.Writer(shapeType=code_ex, encoding=encoding, strict=True, **streams)  # type: ignore[arg-type]
         #
     #
+    w.close()
 
     with (
         _get_fields_r_context(encoding),
