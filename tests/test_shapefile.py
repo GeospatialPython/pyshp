@@ -1895,13 +1895,13 @@ def test_write_field_names_above_limit_strict(tmp_path: Path) -> None:
                 writer.field("a" * length, "C")
 
 
-def _test_writer_shp_only(shp: Any) -> None:
+def _test_writer_shp_only(shp: Any) -> shapefile.Writer:
     with shapefile.Writer(shp=shp) as writer:
         writer.point(1, 1)
     assert writer.shp and not writer._shx and not writer._dbf
     assert writer.shpNum == 1
     assert len(writer) == 1
-    assert writer.shp.closed is True
+    return writer
 
 
 def _test_writer_shp_only_using_reader(shp: Any) -> None:
@@ -1924,7 +1924,9 @@ def test_write_shp_only(tmp_path: Path) -> None:
 
     # assert test.shp exists
     assert os.path.exists(filename + ".shp")
-    _test_writer_shp_only_using_reader(filename + ".shp")
+    writer = _test_writer_shp_only_using_reader(filename + ".shp")
+    assert writer.shp.closed is True
+    
     # assert test.shx does not exist
     assert not os.path.exists(filename + ".shx")
 

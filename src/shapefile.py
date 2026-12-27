@@ -5642,9 +5642,14 @@ class ShpWriter(_WriterBase):
                 f"Negative file size: {self.file_size_B} from {self.file}. Custom file object? "
             )
 
-        started_empty = self.file_size_B == 0
 
-        if started_empty:
+        self.shp_reader: ShpReader | None = None
+        try:
+            
+            self.shp_reader = ShpReader(shp=self.file, strict=self.strict)
+            # started_empty = self.file_size_B == 0
+        except:
+            # if started_empty:
             _reserve_bytes_for_shp_or_shx_header(self.file)
             self.shapeType: int | None = shapeType
             # Geometry record offsets and lengths for writing shx file.
@@ -5654,10 +5659,6 @@ class ShpWriter(_WriterBase):
             self._mbox: MBox | None = None
             self._num_bytes_written: int = 100
             self._header()
-
-        self.shp_reader = ShpReader(shp=self.file, strict=self.strict)
-
-        if started_empty:
             return
 
         # Currently it doesn't.  But if ShpReader - given an externally
@@ -5823,11 +5824,20 @@ class ShpWriter(_WriterBase):
             N = self._shp_record(s, record_number=record_number)
 
             self._num_bytes_written += N
-
-            self.shp_reader.flag_cache_as_incomplete()
-            self.shp_reader.update_file_size(offset + N)
+            
+            if self.shp_reader is not None:
+                self.shp_reader.flag_cache_as_incomplete()
+                self.shp_reader.update_file_size(offset + N)
 
             return offset, N - 8
+
+        if self.shp_reader is None and (offset is None or existing_content_length is None):
+            raise ValueError(
+                "If none given, need readable file to get offset "
+                "or check existing shape-rec's content length, "
+                f"before overwriting existing shape-recs. {self.file=}. "
+                f"Got {offset=} & {existing_content_length=})"
+            )
 
         if offset is None:
             shp_header_info = self.shp_reader.shape_header(index)
