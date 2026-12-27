@@ -1895,6 +1895,24 @@ def test_write_field_names_above_limit_strict(tmp_path: Path) -> None:
                 writer.field("a" * length, "C")
 
 
+def _test_writer_shp_only(shp: Any) -> None:
+    with shapefile.Writer(shp=shp) as writer:
+        writer.point(1, 1)
+    assert writer.shp and not writer._shx and not writer._dbf
+    assert writer.shpNum == 1
+    assert len(writer) == 1
+    assert writer.shp.closed is True
+
+
+def _test_writer_shp_only_using_reader(shp: Any) -> None:
+    # test that can read shapes
+    with shapefile.Reader(shp=shp) as reader:
+        assert reader._shp and not reader._shx and not reader._dbf
+        assert (reader.numRecords, reader.numShapes) == (None, 0)
+        # numShapes is unknown in the absence of shx file
+        assert len(reader.shapes()) == 1
+
+
 def test_write_shp_only(tmp_path: Path) -> None:
     """
     Assert that specifying just the
@@ -1902,28 +1920,28 @@ def test_write_shp_only(tmp_path: Path) -> None:
     creates just a shp file.
     """
     filename = str(tmp_path / "test")
-    with shapefile.Writer(shp=filename + ".shp") as writer:
-        writer.point(1, 1)
-    assert writer.shp and not writer._shx and not writer._dbf
-    assert writer.shpNum == 1
-    assert len(writer) == 1
-    assert writer.shp.closed is True
+    _test_writer_shp_only(filename + ".shp")
 
     # assert test.shp exists
     assert os.path.exists(filename + ".shp")
-
-    # test that can read shapes
-    with shapefile.Reader(shp=filename + ".shp") as reader:
-        assert reader._shp and not reader._shx and not reader._dbf
-        assert (reader.numRecords, reader.numShapes) == (None, 0)
-        # numShapes is unknown in the absence of shx file
-        assert len(reader.shapes()) == 1
-
+    _test_writer_shp_only_using_reader(filename + ".shp")
     # assert test.shx does not exist
     assert not os.path.exists(filename + ".shx")
 
     # assert test.dbf does not exist
     assert not os.path.exists(filename + ".dbf")
+
+
+def test_write_shp_only_to_write_only_file_obj(tmp_path: Path) -> None:
+
+    file_path = tmp_path / "test.shp"
+    assert not file_path.is_file()
+
+    file_like_obj_wo = file_path.open("wb")
+    _test_writer_shp_only(file_like_obj_wo)
+
+    file_like_obj_ro = file_path.open("rb")
+    _test_writer_shp_only_using_reader(file_like_obj_ro)
 
 
 def test_write_shp_shx_only(tmp_path: Path) -> None:
