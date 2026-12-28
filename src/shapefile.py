@@ -5637,6 +5637,12 @@ class ShpWriter(_WriterBase):
     ext = ".shp"
     _ctx = _ReadWriteableFileCtx(ext=".shp")
 
+    def try_get_shp_reader(self) -> ShpReader | None:
+        try:
+            return ShpReader(shp=self.file, strict=self.strict)
+        except (AttributeError, io.UnsupportedOperation, StructError):
+            return None
+
     def __init__(
         self,
         shp: str | PathLike[Any] | ReadWriteSeekableBinStream,
@@ -5658,12 +5664,12 @@ class ShpWriter(_WriterBase):
                 f"Negative file size: {self.file_size_B} from {self.file}. Custom file object? "
             )
 
-        self.shp_reader: ShpReader | None = None
-        try:
-            self.shp_reader = ShpReader(shp=self.file, strict=self.strict)
-            # started_empty = self.file_size_B == 0
-        except (AttributeError, io.UnsupportedOperation, StructError):
-            # if started_empty:
+        # Set self.shp_reader outside of self.try_get_shp_reader for Mypy
+        self.shp_reader = self.try_get_shp_reader()
+
+        if self.shp_reader is None:
+            # E.g. self.file was empty, or write-only
+
             _reserve_bytes_for_shp_or_shx_header(self.file)
             self.shapeType: int | None = shapeType
             # Geometry record offsets and lengths for writing shx file.
@@ -5672,12 +5678,18 @@ class ShpWriter(_WriterBase):
             self._zbox: ZBox | None = None
             self._mbox: MBox | None = None
             self._num_bytes_written: int = 100
+
             self._header()
+            # This should now succeed if self.file was empty (as we've now
+            # written a header to it), but will fail again if it's write-only.
+            self.shp_reader = self.try_get_shp_reader()
+
             return
 
-        # Currently it doesn't.  But if ShpReader - given an externally
-        # managed file object - ever needs to do any other clean up
-        # (have ShpReader.close called), add here:
+        # Currently if the caller closes the file object themselves,
+        # ShpReader doesn't need to do any clean up.
+        # If this ever changes, to do the ShpReader's clean up when
+        # the ShpWriter closes, add (e.g. here):
         # self.exit_stack.enter_context(self.shp_reader)
         if shapeType is None:
             self.shapeType = self.shp_reader.shapeType
@@ -5854,10 +5866,10 @@ class ShpWriter(_WriterBase):
 
         if offset is None and existing_content_length is None:
             raise ValueError(
-                "If none given, need readable file to get offset "
-                "or check existing shape-rec's content length, "
-                f"before overwriting existing shape-recs. {self.file=}. "
-                f"Got {offset=} & {existing_content_length=})"
+                f"{offset=} or {existing_content_length=} not given "
+                "so need readable .shp file to find them "
+                "from shape-rec headers before overwriting existing shapes. "
+                f"Also: {shp_header_info=}, {self.shp_reader=} & {self.file=}."
             )
 
         if existing_content_length != s.content_length_B:
@@ -5879,7 +5891,6 @@ class ShpWriter(_WriterBase):
             record_number = index + 1
 
         return offset, self._shp_record(s, record_number=record_number) - 8
-
 
     def _shp_record(
         self,
