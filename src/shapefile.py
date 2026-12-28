@@ -5662,7 +5662,7 @@ class ShpWriter(_WriterBase):
         try:
             self.shp_reader = ShpReader(shp=self.file, strict=self.strict)
             # started_empty = self.file_size_B == 0
-        except (AttributeError, io.UnsupportedOperation):
+        except (AttributeError, io.UnsupportedOperation, StructError):
             # if started_empty:
             _reserve_bytes_for_shp_or_shx_header(self.file)
             self.shapeType: int | None = shapeType
