@@ -173,7 +173,7 @@ class PossiblyCorruptFileHeader(Warning):
 
 
 class PossibleDataLoss(Warning):
-    """A Warning of possible data loss when encoding or decoding."""
+    """A Warning of possible data loss."""
 
 
 class DbfStringDataLoss(ValueError):
@@ -184,6 +184,10 @@ class CorruptDbfRecord(Warning):
     """A Warning of possible corrupt data in the .dbf. record headers
     (e.g. incorrect record lengths and deletionFlags).
     """
+
+
+class UnexpectedBytesInFile(Warning):
+    """Warns about possible unreadable junk in file."""
 
 
 class CorruptShpRecord(Warning):
@@ -5656,6 +5660,7 @@ class ShpWriter(_WriterBase):
         *,
         strict: bool = False,
         _num_shapes: int | None = None,
+        shp_reader: ShpReader | None = None,
     ):
         super().__init__(
             file=shp,
@@ -5670,10 +5675,10 @@ class ShpWriter(_WriterBase):
                 f"Negative file size: {self.file_size_B} from {self.file}. Custom file object? "
             )
 
-        # Set self.shp_reader outside of self.try_get_shp_reader for Mypy
-        self.shp_reader = self.try_get_shp_reader()
+        if shp_reader is None:
+            shp_reader = self.try_get_shp_reader()
 
-        if self.shp_reader is None:
+        if shp_reader is None:
             # E.g. self.file was empty, or write-only
 
             _reserve_bytes_for_shp_or_shx_header(self.file)
@@ -5686,9 +5691,6 @@ class ShpWriter(_WriterBase):
             self._num_bytes_written: int = 100
 
             self._header()
-            # This should now succeed if self.file was empty (as we've now
-            # written a header to it), but will fail again if it's write-only.
-            self.shp_reader = self.try_get_shp_reader()
 
             return
 
@@ -5696,20 +5698,20 @@ class ShpWriter(_WriterBase):
         # ShpReader doesn't need to do any clean up.
         # If this ever changes, to do the ShpReader's clean up when
         # the ShpWriter closes, add (e.g. here):
-        # self.exit_stack.enter_context(self.shp_reader)
+        # self.exit_stack.enter_context(shp_reader)
         if shapeType is None:
-            self.shapeType = self.shp_reader.shapeType
-        elif self.shp_reader.shapeType not in (shapeType, NULL):
+            self.shapeType = shp_reader.shapeType
+        elif shp_reader.shapeType not in (shapeType, NULL):
             raise ValueError(
-                f"Cannot convert Shapefile of type: {self.shp_reader.shapeTypeName} "
+                f"Cannot convert Shapefile of type: {shp_reader.shapeTypeName} "
                 f"to {SHAPETYPE_LOOKUP.get(shapeType)} ({shapeType}). "
             )
         else:
             self.shapeType = shapeType
 
         if _num_shapes is None:
-            self.shp_reader.cache_all_headers()
-            self.shpNum = len(self.shp_reader.offsets)
+            shp_reader.cache_all_headers()
+            self.shpNum = len(shp_reader.offsets)
         elif _num_shapes < 0:
             raise ValueError(f"Negative number of shapes: {_num_shapes}")
         else:
@@ -5718,9 +5720,9 @@ class ShpWriter(_WriterBase):
             # (e.g. if the user expressly validates it).
             self.shpNum = _num_shapes
 
-        self._bbox = self.shp_reader.bbox
-        self._zbox = self.shp_reader.zbox
-        self._mbox = self.shp_reader.mbox
+        self._bbox = shp_reader.bbox
+        self._zbox = shp_reader.zbox
+        self._mbox = shp_reader.mbox
         self._num_bytes_written = self.file_size_B
 
         # self.shape and self._shape_record currently expect to start writing
@@ -5820,6 +5822,19 @@ class ShpWriter(_WriterBase):
         self.file.seek(0, 2)
         offset = self.file.tell()
 
+        if offset != self._num_bytes_written:
+            msg = "Before appending shape, file size (byte pos at EOF) is "
+            msg += "smaller" if offset <= self._num_bytes_written else "bigger"
+            msg += f" than last known file size: {self._num_bytes_written}"
+            if self.strict:
+                raise ShapefileException
+            WarningClass = (
+                PossibleDataLoss
+                if offset <= self._num_bytes_written
+                else CorruptShpRecord
+            )
+            warnings.warn(msg, category=WarningClass)
+
         if record_number is None:
             record_number = self.shpNum
 
@@ -5827,25 +5842,18 @@ class ShpWriter(_WriterBase):
 
         self._num_bytes_written += N
 
-        if self.shp_reader is not None:
-            self.shp_reader.flag_cache_as_incomplete()
-            self.shp_reader.update_file_size(offset + N)
-
         return offset, N - 8
 
-    def overwrite_shape(
+    def overwrite_same_sized_shape(
         self,
         s: Shape,
         index: int,
-        offset: int | None = None,
-        existing_content_length: int | None = None,
+        offset: int,
+        existing_content_length: int,
         record_number: int | None = None,
     ) -> tuple[int, int]:
         """Overwrites the shape at position index with s,
         a shape that encodes to exactly the same length in bytes.
-        If offset and existing_content_length are both specified (e.g.
-        from a .shx file) all the preceding shape record headers in
-        the .shp file, do not need to be read (if not cached).
         If record_number is not specified, it is set to either index+1
         if index is given, or the current shape record count.
         record_number relates to the file - to use either the old shape's
@@ -5855,37 +5863,11 @@ class ShpWriter(_WriterBase):
         Returns s's offset and content length in Bytes.
         """
 
-        shp_header_info: ShapeHeaderInfo | None = None
-
-        if offset is None and self.shp_reader is not None:
-            shp_header_info = self.shp_reader.shape_header(index)
-            if shp_header_info is not None:
-                offset = shp_header_info.offset
-
-        if existing_content_length is None and self.shp_reader is not None:
-            shp_header_info = self.shp_reader.shape_header(index)
-            if shp_header_info is not None:
-                existing_content_length = shp_header_info.length_B
-
-        if offset is None and existing_content_length is None:
-            raise ValueError(
-                f"{offset=} or {existing_content_length=} not given "
-                "so need readable .shp file to find them "
-                "from shape-rec headers before overwriting existing shapes. "
-                f"Also: {shp_header_info=}, {self.shp_reader=} & {self.file=}."
-            )
-
         if existing_content_length != s.content_length_B:
             raise ValueError(
                 f"Shape to write: {s} must encode to exactly the same number of bytes "
-                f"as the previous one being overwritten ({existing_content_length}) "
+                f"as the previous shape being overwritten ({existing_content_length}) "
                 f"but it would need: {s.content_length_B} bytes. "
-            )
-
-        if offset is None:
-            raise ValueError(
-                "It was not possible to find the position in the .shp file to write to "
-                f"from the provided args: {index=!r}, {offset=!r} "
             )
 
         self.file.seek(offset)
@@ -5954,6 +5936,86 @@ class ShpWriter(_WriterBase):
             )
 
         return content_length
+
+
+class ShpEditor(_HasExitStack):
+    _ctx = _ReadWriteableFileCtx(ext=".shp")
+
+    def __init__(
+        self,
+        shp: str | PathLike[Any] | ReadWriteSeekableBinStream,
+        shapeType: int | None = None,
+        *,
+        strict: bool = False,
+    ):
+        super().__init__()
+        self.strict = strict
+        self.shp_reader = ShpReader(shp=shp, strict=self.strict)
+        self.shp_writer = ShpWriter(
+            shp=shp, shp_reader=self.shp_reader, strict=self.strict
+        )
+
+    def append_shape(
+        self,
+        s: Shape | HasGeoInterface | GeoJSONHomogeneousGeometryObject,
+        record_number: int | None = None,
+    ) -> tuple[int, int]:
+        """Appends s to the file.
+        First coerces s to a Shape.
+        Returns s's offset and content length in Bytes.
+        """
+        offset, content_length_B = self.shp_writer.shape(s, record_number)
+
+        self.shp_reader.flag_cache_as_incomplete()
+        self.shp_reader.update_file_size(offset + content_length_B + 8)
+
+        return offset, content_length_B
+
+    def overwrite_same_sized_shape(
+        self,
+        s: Shape,
+        index: int,
+        offset: int | None = None,
+        existing_content_length: int | None = None,
+        record_number: int | None = None,
+    ) -> tuple[int, int]:
+        """Overwrites the shape at position index with s,
+        a shape that serialises to exactly the same length in bytes.
+        If offset and existing_content_length are both specified (e.g.
+        from a .shx file) all the preceding shape record headers in
+        the .shp file, do not need to be read (if not cached).
+        If record_number is not specified, it is set to either index+1
+        if index is given, or the current shape record count.
+        record_number relates to the file - to use either the old shape's
+        record_number, or the new shape's record number, specify it directly,
+        e.g. record_number=s.record_number.
+
+        Returns s's offset and content length in Bytes.
+        """
+
+        shp_header_info: ShapeHeaderInfo | None = None
+
+        if offset is None and self.shp_reader is not None:
+            shp_header_info = self.shp_reader.shape_header(index)
+            if shp_header_info is not None:
+                offset = shp_header_info.offset
+
+        if existing_content_length is None and self.shp_reader is not None:
+            shp_header_info = self.shp_reader.shape_header(index)
+            if shp_header_info is not None:
+                existing_content_length = shp_header_info.length_B
+
+        if offset is None or existing_content_length is None:
+            raise ValueError(
+                f"{offset=} or {existing_content_length=} not given "
+                "so need readable .shp file to find them "
+                "from shape-rec headers before overwriting existing shapes. "
+                f"Note: {shp_header_info=}, {self.shp_reader=}"
+            )
+
+        return self.shp_writer.overwrite_same_sized_shape(
+            s, index, offset, existing_content_length, record_number
+        )
 
 
 class ShxWriter(_WriterBase):

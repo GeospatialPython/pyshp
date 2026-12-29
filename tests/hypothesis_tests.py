@@ -779,17 +779,47 @@ def test_shp_writer_overwriting_records_roundtrip(
     code, expected, scrambled, overwrite_indices = expected_shapes_scrambled_and_indices
 
     stream = io.BytesIO()
+    offsets_and_content_lengths = []
 
-    w = shp.ShpWriter(shp=stream, strict=True)
+    w = shp.ShpEditor(shp=stream, strict=True)
     for shape in scrambled:
-        w.shape(shape)
+        offsets_and_content_length = w.append_shape(shape)
+        offsets_and_content_lengths.append(offsets_and_content_length)
 
     for i in overwrite_indices:
-        w.overwrite_shape(expected[i], index=i)
+        offset, content_length = offsets_and_content_lengths[i]
+        new_shape = expected[i]
+        w.overwrite_same_sized_shape(
+            new_shape, index=i, offset=offset, existing_content_length=content_length
+        )
     w.close()
 
     with shp.ShpReader(shp=stream, strict=True) as r:
         _assert_reader_matches_expected_shapes(r, code, expected)
+
+
+@pytest.mark.hypothesis
+@given(expected_shapes_scrambled_and_indices=expected_shapes_scrambled_and_indices())
+def test_shp_editor_overwriting_records_roundtrip(
+    expected_shapes_scrambled_and_indices: tuple[
+        int, list[ShapeT], list[ShapeT], list[int]
+    ],
+) -> None:
+
+    code, expected, scrambled, overwrite_indices = expected_shapes_scrambled_and_indices
+
+    stream = io.BytesIO()
+
+    w = shp.ShpEditor(shp=stream, strict=True)
+    for shape in scrambled:
+        w.append_shape(shape)
+
+    for i in overwrite_indices:
+        w.overwrite_same_sized_shape(expected[i], index=i)
+
+    _assert_reader_matches_expected_shapes(w.shp_reader, code, expected)
+
+    w.close()
 
 
 @pytest.mark.hypothesis
