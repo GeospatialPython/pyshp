@@ -4206,7 +4206,7 @@ class ShpReader(_HasExitStack):
             return None
         if index < 0:
             index += len(self.headers_cache)
-        return self.headers_cache[index]
+        return self.headers_cache.get(index, None)
 
     def cache_all_headers(self) -> None:
         self.shape_header(-1)
@@ -5683,6 +5683,9 @@ class ShpWriter(_WriterBase):
             ctx=self._ctx,
         )
         self.strict = strict
+        self._bbox: BBox | None
+        self._zbox: ZBox | None
+        self._mbox: MBox | None
 
         # Assumes self.file_size_B set by _WriterBase.__init__
 
@@ -5701,9 +5704,7 @@ class ShpWriter(_WriterBase):
             self.shapeType: int | None = shapeType
             # Geometry record offsets and lengths for writing shx file.
             self.shpNum = 0 if _num_shapes is None else _num_shapes
-            self._bbox: BBox | None = None
-            self._zbox: ZBox | None = None
-            self._mbox: MBox | None = None
+            self.set_bbox_zbox_and_mbox()
             self._num_bytes_written: int = 100
 
             self._header()
@@ -5736,14 +5737,22 @@ class ShpWriter(_WriterBase):
             # (e.g. if the user expressly validates it).
             self.shpNum = _num_shapes
 
-        self._bbox = shp_reader.bbox
-        self._zbox = shp_reader.zbox
-        self._mbox = shp_reader.mbox
+        self.set_bbox_zbox_and_mbox(shp_reader.bbox, shp_reader.zbox, shp_reader.mbox)
         self._num_bytes_written = self.file_size_B
 
         # self.shape and self._shape_record currently expect to start writing
         # to the end of the file (they're both essentially append ops).
         self.file.seek(0, 2)
+
+    def set_bbox_zbox_and_mbox(
+        self,
+        bbox: BBox | None = None,
+        zbox: ZBox | None = None,
+        mbox: MBox | None = None,
+    ) -> None:
+        self._bbox = bbox
+        self._zbox = zbox
+        self._mbox = mbox
 
     def _header(self) -> None:
         declared_size_B = self._num_bytes_written
@@ -5759,7 +5768,7 @@ class ShpWriter(_WriterBase):
             self.strict,
         )
 
-    def _update_file_bbox(self, s: Shape) -> None:
+    def update_file_bbox(self, s: Shape) -> None:
         if s.shapeType == NULL:
             shape_bbox = None
         elif s.shapeType in _CanHaveBBox_shapeTypes:
@@ -5784,7 +5793,7 @@ class ShpWriter(_WriterBase):
             self._bbox = shape_bbox
         return None
 
-    def _update_file_zbox(self, s: _HasZ | PointZ) -> None:
+    def update_file_zbox(self, s: _HasZ | PointZ) -> None:
         if self._zbox:
             # compare with existing
             self._zbox = ZBox(
@@ -5795,7 +5804,7 @@ class ShpWriter(_WriterBase):
             # first time zbox is being set
             self._zbox = s.zbox
 
-    def _update_file_mbox(self, s: _HasM | PointM) -> None:
+    def update_file_mbox(self, s: _HasM | PointM) -> None:
         mbox = s.mbox
         if self._mbox:
             # compare with existing
@@ -5859,6 +5868,9 @@ class ShpWriter(_WriterBase):
         self._num_bytes_written += N
 
         return offset, N - 8
+
+    def set_num_bytes_written(self, n: int) -> None:
+        self._num_bytes_written = n
 
     def overwrite_same_sized_shape(
         self,
@@ -5934,13 +5946,13 @@ class ShpWriter(_WriterBase):
         # For both single point and multiple-points non-null shapes,
         # update bbox, mbox and zbox of the whole shapefile
         if s.shapeType != NULL:
-            self._update_file_bbox(s)
+            self.update_file_bbox(s)
 
         if s.shapeType in PointM_shapeTypes | _HasM_shapeTypes:
-            self._update_file_mbox(cast(_HasM | PointM, s))
+            self.update_file_mbox(cast(_HasM | PointM, s))
 
         if s.shapeType in PointZ_shapeTypes | _HasZ_shapeTypes:
-            self._update_file_zbox(cast(_HasZ | PointZ, s))
+            self.update_file_zbox(cast(_HasZ | PointZ, s))
 
         # Flush to file.
         b_io.seek(0)
@@ -5965,9 +5977,16 @@ class ShpEditor(_HasExitStack):
         strict: bool = False,
     ):
         super().__init__()
+        self.file = _ensure_file_obj(
+            file=shp,
+            exit_stack=self.exit_stack,
+            ctx=self._ctx,
+        )
         self.strict = strict
         shp_reader = ShpReader.try_to_get(shp=shp, strict=self.strict)
-        self.shp_writer = ShpWriter(shp=shp, shp_reader=shp_reader, strict=self.strict)
+        self.shp_writer = ShpWriter(
+            shp=shp, shapeType=shapeType, shp_reader=shp_reader, strict=self.strict
+        )
         if shp_reader is None:  # If shp was empty, ShpWriter has now filled it
             shp_reader = ShpReader(shp=shp, strict=self.strict)
         self.shp_reader = shp_reader
@@ -6014,12 +6033,12 @@ class ShpEditor(_HasExitStack):
 
         shp_header_info: ShapeHeaderInfo | None = None
 
-        if offset is None and self.shp_reader is not None:
+        if offset is None:
             shp_header_info = self.shp_reader.shape_header(index)
             if shp_header_info is not None:
                 offset = shp_header_info.offset
 
-        if existing_content_length is None and self.shp_reader is not None:
+        if existing_content_length is None:
             shp_header_info = self.shp_reader.shape_header(index)
             if shp_header_info is not None:
                 existing_content_length = shp_header_info.length_B
@@ -6035,6 +6054,52 @@ class ShpEditor(_HasExitStack):
         return self.shp_writer.overwrite_same_sized_shape(
             s, index, offset, existing_content_length, record_number
         )
+
+    def truncate(
+        self,
+        index: int,
+        offset: int | None = None,
+        *,
+        _update_b_z_and_mboxes: bool = False,
+    ) -> None:
+        """Delete all the shape-records in the .shp file from
+        the shape found at offset or index, to the last one (inclusive).
+        Returns the number of shapes remaining in the file.
+        """
+
+        if offset is None:
+            shp_header_info = self.shp_reader.shape_header(index)
+            if shp_header_info is None:
+                raise ValueError(
+                    f"Could not read shape-record header for {index=}"
+                    "Is there a shape at that index to delete from? "
+                    f"Num cached shape-record headers: {len(self.shp_reader.headers_cache)}"
+                )
+            offset = shp_header_info.offset
+
+        N = self.file.truncate(offset)
+
+        for i in range(index, max(self.shp_reader.headers_cache) + 1):
+            self.shp_reader.pop_header_from_cache(i)
+        self.shp_reader.update_file_size(offset)
+
+        self.shp_writer.set_num_bytes_written(N)
+
+        if _update_b_z_and_mboxes or self.shp_writer.shapeType == NULL:
+            return
+
+        self.shp_writer.set_bbox_zbox_and_mbox()
+
+        for s in self.shp_reader.iterShapes():
+            if s is None:
+                continue
+            self.shp_writer.update_file_bbox(s)
+
+            if s.shapeType in PointM_shapeTypes | _HasM_shapeTypes:
+                self.shp_writer.update_file_mbox(cast(_HasM | PointM, s))
+
+            if s.shapeType in PointZ_shapeTypes | _HasZ_shapeTypes:
+                self.shp_writer.update_file_zbox(cast(_HasZ | PointZ, s))
 
 
 class ShxWriter(_WriterBase):

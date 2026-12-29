@@ -642,6 +642,18 @@ def _scramble(
 
 
 @composite
+def code_shapes_and_index(
+    draw: Any,
+) -> tuple[int, list[ShapeT], list[int]]:
+    code, expected = draw(codes_and_shapes)
+    N = len(expected)
+    if N == 0:
+        reject()
+    i = draw(integers(min_value=0, max_value=N - 1))
+    return code, expected, i
+
+
+@composite
 def expected_shapes_scrambled_and_indices(
     draw: Any,
 ) -> tuple[int, list[ShapeT], list[ShapeT], list[int]]:
@@ -820,6 +832,28 @@ def test_shp_editor_overwriting_records_roundtrip(
     _assert_reader_matches_expected_shapes(w.shp_reader, code, expected)
 
     w.close()
+
+
+@pytest.mark.hypothesis
+@given(code_shapes_and_index=code_shapes_and_index())
+def test_shp_editor_truncating(
+    code_shapes_and_index: tuple[int, list[ShapeT], int],
+) -> None:
+
+    code, shapes, i = code_shapes_and_index
+    expected = shapes[:i]
+
+    stream = io.BytesIO()
+
+    with shp.ShpWriter(shp=stream, strict=True) as w:
+        for shape in shapes:
+            w.shape(shape)
+
+    with shp.ShpEditor(shp=stream, strict=True) as e:
+        e.truncate(index=i, offset=None, _update_b_z_and_mboxes=False)
+
+    with shp.ShpReader(shp=stream, strict=True) as r:
+        _assert_reader_matches_expected_shapes(r, code, expected)
 
 
 @pytest.mark.hypothesis
