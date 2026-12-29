@@ -17,8 +17,8 @@ import io
 import itertools
 import logging
 import os
+import shutil
 import sys
-import tempfile
 import warnings
 import zipfile
 from collections.abc import (
@@ -35,6 +35,7 @@ from datetime import date, datetime
 from os import PathLike
 from pathlib import Path
 from struct import Struct, calcsize, error, pack, unpack
+from tempfile import NamedTemporaryFile, _TemporaryFileWrapper
 from types import TracebackType
 from typing import (
     IO,
@@ -2918,11 +2919,11 @@ def _save_to_named_tmp_file(
     bytes_stream: ReadableBinStream,
     initial_bytes: bytes = b"",
     suffix: str | None = None,
-) -> tempfile._TemporaryFileWrapper[bytes]:
+) -> _TemporaryFileWrapper[bytes]:
     """Write stream to a read+write tempfile.
     Gets deleted when garbage collected.
     """
-    tmp_file_obj = tempfile.NamedTemporaryFile(mode="w+b", suffix=suffix, delete=True)
+    tmp_file_obj = NamedTemporaryFile(mode="w+b", suffix=suffix, delete=True)
     if initial_bytes:
         tmp_file_obj.write(initial_bytes)
     tmp_file_obj.write(bytes_stream.read())
@@ -3155,8 +3156,8 @@ def _ensure_file_obj(
 # https://github.com/python/cpython/blob/2dd91d2b92a6c74d78cd3385ede328190cd8eaa9/Lib/tempfile.py#L510
 # so normal (naive) isinstance checks of tempfile.NamedTemporaryFiles
 # against @runtime_checkable Protocols are not possible.
-ReadSeekableBinStream.register(tempfile._TemporaryFileWrapper)
-ReadWriteSeekableBinStream.register(tempfile._TemporaryFileWrapper)
+ReadSeekableBinStream.register(_TemporaryFileWrapper)
+ReadWriteSeekableBinStream.register(_TemporaryFileWrapper)
 
 
 def _ensure_readable_file_obj(
@@ -4786,7 +4787,7 @@ class Reader(_HasExitStack):
         ext: Literal[".shp", ".shx", ".dbf", ".cpg", ".zip", ".shz"],
         add_to_exit_stack: bool = True,
         suppress_http_errors: bool = True,
-    ) -> tempfile._TemporaryFileWrapper[bytes] | None:
+    ) -> _TemporaryFileWrapper[bytes] | None:
         sniffed_bytes, resp = _try_to_download_binary_file(
             urlinfo=urlinfo,
             ext=ext,
@@ -4818,7 +4819,7 @@ class Reader(_HasExitStack):
         archive: zipfile.ZipFile,
         file: Path,
         ext: Literal[".shp", ".shx", ".dbf", ".cpg"],
-    ) -> tempfile._TemporaryFileWrapper[bytes] | None:
+    ) -> _TemporaryFileWrapper[bytes] | None:
         for cased_ext in {ext.lower(), ext.upper(), ext}:
             try:
                 member = archive.open(file.with_suffix(cased_ext).as_posix())
@@ -4860,7 +4861,7 @@ class Reader(_HasExitStack):
 
     def _load_from_zipfileobj(
         self,
-        zipfileobj: tempfile._TemporaryFileWrapper[bytes] | io.BufferedReader,
+        zipfileobj: _TemporaryFileWrapper[bytes] | io.BufferedReader,
         shapefile: Path | None = None,
     ) -> None:
         # Open the zipfile archive
@@ -5977,15 +5978,22 @@ class ShpEditor(_HasExitStack):
         strict: bool = False,
     ):
         super().__init__()
+        self.shapeType = shapeType
+        self.strict = strict
+        self._setup(shp)
+
+    def _setup(self, shp: str | PathLike[Any] | ReadWriteSeekableBinStream) -> None:
         self.file = _ensure_file_obj(
             file=shp,
             exit_stack=self.exit_stack,
             ctx=self._ctx,
         )
-        self.strict = strict
-        shp_reader = ShpReader.try_to_get(shp=shp, strict=self.strict)
+        shp_reader = ShpReader.try_to_get(shp=self.file, strict=self.strict)
         self.shp_writer = ShpWriter(
-            shp=shp, shapeType=shapeType, shp_reader=shp_reader, strict=self.strict
+            shp=self.file,
+            shapeType=self.shapeType,
+            shp_reader=shp_reader,
+            strict=self.strict,
         )
         if shp_reader is None:  # If shp was empty, ShpWriter has now filled it
             shp_reader = ShpReader(shp=shp, strict=self.strict)
@@ -6101,9 +6109,52 @@ class ShpEditor(_HasExitStack):
             if s.shapeType in PointZ_shapeTypes | _HasZ_shapeTypes:
                 self.shp_writer.update_file_zbox(cast(_HasZ | PointZ, s))
 
+    def _copy_into_new_file_obj(
+        self,
+        insertions: Iterable[tuple[int, Iterable[Shape]]],
+        deletions: Container[int],
+    ) -> None:
+        file_name = getattr(self.file, "name", "")
+        path: Path | None = Path(file_name) if file_name else None
+        new_file = (
+            io.BytesIO()
+            if path is None
+            else NamedTemporaryFile(mode="w+b", delete=False)
+        )
+
+        indexed_shapes_it = (
+            s
+            for i, s in enumerate(self.shp_reader.iterShapes())
+            if i not in deletions
+            if s is not None
+        )
+        self.shp_writer.close()
+        self.exit_stack.close()
+        with ShpWriter(new_file, strict=self.strict) as shp_writer:
+            for insert_before_index, new_shapes in insertions:
+                for shape in itertools.islice(indexed_shapes_it, insert_before_index):
+                    shp_writer.shape(shape)
+                #
+                for new_shape in new_shapes:
+                    shp_writer.shape(shape)
+            #
+            for shape in indexed_shapes_it:
+                shp_writer.shape(shape)
+
+        if isinstance(new_file, io.BytesIO):
+            self._setup(new_file)
+            return
+        path = cast(Path, path)
+        shutil.move(new_file.file.name, path)
+        new_file.close()
+        os.unlink(new_file.file.name)
+        self.exit_stack.close()
+        self._setup(path)
+
 
 class ShxWriter(_WriterBase):
     ext = ".shx"
+
     _ctx = _ReadWriteableFileCtx(ext=".shx")
 
     def __init__(
