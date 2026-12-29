@@ -3806,6 +3806,8 @@ class ShxReader(_HasExitStack):
     def __init__(
         self,
         shx: str | PathLike[Any] | ReadSeekableBinStream,
+        *,
+        strict: bool = False,
         suppress_shape_record_overlap_exception: bool = False,
         suppress_lazy_deletion_warning: bool = True,
     ):
@@ -3815,6 +3817,7 @@ class ShxReader(_HasExitStack):
             exit_stack=self.exit_stack,
             ctx=self._ctx,
         )
+        self.strict = strict
         self.numShapes: int
         self._shape_lengths_B: list[int]
         self._offsets: list[int]
@@ -3831,7 +3834,9 @@ class ShxReader(_HasExitStack):
         self.shx_file_size_B, self.shapeType, self.bbox, self.zbox, self.mbox = (
             _read_shp_shx_header(self.file)
         )
-        _check_file_length(self.shx_file_size_B, self.file_size_B, self.file, self._ctx)
+        _check_file_length(
+            self.shx_file_size_B, self.file_size_B, self.file, self._ctx, self.strict
+        )
         shx_records_length_B = self.shx_file_size_B - 100
         self.numShapes = shx_records_length_B // 8
 
@@ -3902,6 +3907,7 @@ class ShpReader(_HasExitStack):
     def __init__(
         self,
         shp: str | PathLike[Any] | ReadSeekableBinStream,
+        *,
         strict: bool = False,
     ):
         super().__init__()
@@ -5647,8 +5653,8 @@ class ShpWriter(_WriterBase):
         self,
         shp: str | PathLike[Any] | ReadWriteSeekableBinStream,
         shapeType: int | None = None,
-        strict: bool = False,
         *,
+        strict: bool = False,
         _num_shapes: int | None = None,
     ):
         super().__init__(
@@ -5961,8 +5967,8 @@ class ShxWriter(_WriterBase):
         self,
         shx: str | PathLike[Any] | ReadWriteSeekableBinStream,
         shp_writer: _ShpWriterInfo,
-        strict: bool = True,
         *,
+        strict: bool = False,
         suppress_shape_record_overlap_exception: bool = False,
     ):
         super().__init__(
