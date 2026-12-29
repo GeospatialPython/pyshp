@@ -5721,10 +5721,7 @@ class ShpWriter(_WriterBase):
         self._bbox = self.shp_reader.bbox
         self._zbox = self.shp_reader.zbox
         self._mbox = self.shp_reader.mbox
-        # ShpReader validated shp_reader.shp_file_size_B against the file
-        # so this will equal self.file_size_B.  But in case these checks
-        # are relaxed in future, preserve the value from the original header.
-        self._num_bytes_written = self.shp_reader.shp_file_size_B
+        self._num_bytes_written = self.file_size_B
 
         # self.shape and self._shape_record currently expect to start writing
         # to the end of the file (they're both essentially append ops).
