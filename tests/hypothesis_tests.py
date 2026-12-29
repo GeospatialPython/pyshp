@@ -781,9 +781,9 @@ def test_shp_writer_overwriting_records_roundtrip(
     stream = io.BytesIO()
     offsets_and_content_lengths = []
 
-    w = shp.ShpEditor(shp=stream, strict=True)
+    w = shp.ShpWriter(shp=stream, strict=True)
     for shape in scrambled:
-        offsets_and_content_length = w.append_shape(shape)
+        offsets_and_content_length = w.shape(shape)
         offsets_and_content_lengths.append(offsets_and_content_length)
 
     for i in overwrite_indices:

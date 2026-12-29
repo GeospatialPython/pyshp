@@ -3903,10 +3903,24 @@ class ShapeHeaderInfo(NamedTuple):
         return self.offset + 8 + self.length_B
 
 
+_ShpReaderT = TypeVar("_ShpReaderT", bound="ShpReader")
+
+
 class ShpReader(_HasExitStack):
     """Reads a .shp file."""
 
     _ctx = _ReadableFileCtx(ext=".shp")
+
+    @classmethod
+    def try_to_get(
+        cls: type[_ShpReaderT],
+        shp: str | PathLike[Any] | ReadSeekableBinStream,
+        strict: bool = False,
+    ) -> _ShpReaderT | None:
+        try:
+            return cls(shp=shp, strict=strict)
+        except (AttributeError, io.UnsupportedOperation, StructError):
+            return None
 
     def __init__(
         self,
@@ -3948,6 +3962,14 @@ class ShpReader(_HasExitStack):
             self.file.seek(0, 2)
             val = self.file.tell()
         self.file_size_B = val
+
+    def update_shape_type(self, code: int | None) -> None:
+        if (
+            self.shapeType in (None, NULL)
+            and code not in (None, NULL)
+            and code in SHAPETYPE_LOOKUP
+        ):
+            self.shapeType = code
 
     def flag_cache_as_incomplete(self) -> None:
         self._cache_fully_populated = False
@@ -5647,12 +5669,6 @@ class ShpWriter(_WriterBase):
     ext = ".shp"
     _ctx = _ReadWriteableFileCtx(ext=".shp")
 
-    def try_get_shp_reader(self) -> ShpReader | None:
-        try:
-            return ShpReader(shp=self.file, strict=self.strict)
-        except (AttributeError, io.UnsupportedOperation, StructError):
-            return None
-
     def __init__(
         self,
         shp: str | PathLike[Any] | ReadWriteSeekableBinStream,
@@ -5676,7 +5692,7 @@ class ShpWriter(_WriterBase):
             )
 
         if shp_reader is None:
-            shp_reader = self.try_get_shp_reader()
+            shp_reader = ShpReader.try_to_get(shp=self.file, strict=self.strict)
 
         if shp_reader is None:
             # E.g. self.file was empty, or write-only
@@ -5950,10 +5966,12 @@ class ShpEditor(_HasExitStack):
     ):
         super().__init__()
         self.strict = strict
-        self.shp_reader = ShpReader(shp=shp, strict=self.strict)
-        self.shp_writer = ShpWriter(
-            shp=shp, shp_reader=self.shp_reader, strict=self.strict
-        )
+        shp_reader = ShpReader.try_to_get(shp=shp, strict=self.strict)
+        self.shp_writer = ShpWriter(shp=shp, shp_reader=shp_reader, strict=self.strict)
+        if shp_reader is None:  # If shp was empty, ShpWriter has now filled it
+            shp_reader = ShpReader(shp=shp, strict=self.strict)
+        self.shp_reader = shp_reader
+        self.exit_stack.enter_context(self.shp_writer)
 
     def append_shape(
         self,
@@ -5968,6 +5986,7 @@ class ShpEditor(_HasExitStack):
 
         self.shp_reader.flag_cache_as_incomplete()
         self.shp_reader.update_file_size(offset + content_length_B + 8)
+        self.shp_reader.update_shape_type(self.shp_writer.shapeType)
 
         return offset, content_length_B
 
@@ -6012,7 +6031,7 @@ class ShpEditor(_HasExitStack):
                 "from shape-rec headers before overwriting existing shapes. "
                 f"Note: {shp_header_info=}, {self.shp_reader=}"
             )
-
+        # TODO: Handle incorrect shapeType, e.g. overwriting a Polygon with a Polyline
         return self.shp_writer.overwrite_same_sized_shape(
             s, index, offset, existing_content_length, record_number
         )
