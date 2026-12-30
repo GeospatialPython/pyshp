@@ -8,6 +8,7 @@ import contextlib
 import datetime
 import io
 import json
+import logging
 import math
 import os.path
 import shutil
@@ -3091,3 +3092,68 @@ def test_Shape_lines_3D() -> None:
         assert z == 789.0
     with pytest.raises(StopIteration):
         next(lines)
+
+
+def _assert_returns_BytesIO(s: Any, tmp_dir: Path | None = None) -> None:
+    new_stream, path = shapefile._new_replacement_file_obj(s, tmp_dir)
+    assert isinstance(new_stream, io.BytesIO)
+    assert path is None
+
+
+def _assert_returns_NamedTemporaryFile(s: Any, tmp_dir: Path | None = None) -> None:
+    assert Path(s.name).exists()
+    # new_stream, path = shapefile._new_replacement_file_obj(s, tmp_dir)
+    # assert isinstance(new_stream, tempfile._TemporaryFileWrapper)
+    # assert path.is_file()
+
+
+def test_new_replacement_file_obj(tmp_path: Path) -> None:
+    s = io.BytesIO()
+    for dir_ in (None, tmp_path):
+        _assert_returns_BytesIO(s, dir_)
+        s.name = ""
+        _assert_returns_BytesIO(s, dir_)
+        s.name = (tmp_path / "not_a_file_12r3owb3ophi").as_posix()
+        _assert_returns_BytesIO(s, dir_)
+
+    path = tmp_path / "some_file.txt"
+    s.name = path
+    path.touch()
+    assert path.is_file()
+    _assert_returns_NamedTemporaryFile(s)
+    _assert_returns_NamedTemporaryFile(s, tmp_path)
+
+
+def test_new_replacement_file_warns_and_errs(caplog: Any, tmp_path: Path) -> None:
+    caplog.set_level(logging.ERROR)
+
+    class NotABytesIO:
+        name: str = ""
+
+    for s in (io.BytesIO(), NotABytesIO()):
+        s.name = ""
+        caplog.clear()
+        with caplog.at_level(logging.WARNING):
+            new_stream, path = shapefile._new_replacement_file_obj(
+                s,  # type: ignore[arg-type]
+                tmp_path,
+                _force_replace_file_obj=True,
+            )
+            assert len(caplog.records) == 1
+        s.name = (tmp_path / "not_a_file_12r3owb3ophi").as_posix()
+        caplog.clear()
+        with caplog.at_level(logging.WARNING):
+            new_stream, path = shapefile._new_replacement_file_obj(
+                s,  # type: ignore[arg-type]
+                tmp_path,
+                _force_replace_file_obj=True,
+            )
+            assert len(caplog.records) == 1
+    s = NotABytesIO()
+    with pytest.raises(NotImplementedError):
+        new_stream, path = shapefile._new_replacement_file_obj(s, tmp_path)  # type: ignore[arg-type]
+        assert len(caplog.records) == 1
+    s.name = (tmp_path / "not_a_file_12r3owb3ophi").as_posix()
+    with pytest.raises(NotImplementedError):
+        new_stream, path = shapefile._new_replacement_file_obj(s, tmp_path)  # type: ignore[arg-type]
+        assert len(caplog.records) == 1

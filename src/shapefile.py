@@ -5970,16 +5970,19 @@ class ShpWriter(_WriterBase):
 def _new_replacement_file_obj(
     file: ReadWriteSeekableBinStream,
     tmp_dir: Path | None = None,
+    *,
     _force_replace_file_obj: bool = False,
 ) -> tuple[_TemporaryFileWrapper[bytes], Path] | tuple[io.BytesIO, None]:
     file_name = getattr(file, "name", "")
-    path: Path | None = Path(file_name) if file_name else None
-
+    path: Path | None = Path(file_name).resolve() if file_name else None
+    new_path: Path | None = None
     if path is not None and path.is_file():
         dir_ = path.parent if tmp_dir is None else tmp_dir
-        return NamedTemporaryFile(
+        file_obj = NamedTemporaryFile(
             delete=False, prefix=f"{file_name}_", suffix=".shp", dir=dir_
-        ), path
+        )
+        new_path = Path(file_obj.file.name)
+        return file_obj, new_path
 
     if _force_replace_file_obj:
         logger.warning(
@@ -5990,7 +5993,7 @@ def _new_replacement_file_obj(
             "_replace_file_obj_with_updated_copy replaces the reference to the current file object. "
             "Only normal files on disk and io.BytesIO are supported "
             "(as it makes no difference if those file objects are replaced with copies) "
-            f"not: {type(file)} ({file=}). "
+            f"not: {type(file)} ({file=}, {new_path=}, {path=}). "
         )
 
     return io.BytesIO(), None
@@ -6148,7 +6151,7 @@ class ShpEditor(_HasExitStack):
     ) -> None:
 
         new_file, path = _new_replacement_file_obj(
-            self.file, tmp_dir, _force_replace_file_obj
+            self.file, tmp_dir, _force_replace_file_obj=_force_replace_file_obj
         )
 
         indexed_shapes_it = enumerate(self.shp_reader.iterShapes())
