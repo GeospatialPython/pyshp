@@ -10,7 +10,7 @@ import string
 import warnings
 from collections.abc import Container, Iterable, Iterator
 from datetime import date
-from typing import Any, Literal, TypedDict, TypeVar
+from typing import Any, Literal, TypedDict, TypeVar, cast
 
 import pytest
 from hypothesis import HealthCheck, given, reject, settings  # , reproduce_failure
@@ -742,11 +742,14 @@ def _assert_actual_matches_expected_shapes(
     expected_shapes: Iterable[ShapeT],
     code_ex: int,
 ) -> None:
-
-    for actual, expected in itertools.zip_longest(actual_shapes, expected_shapes):
+    fill_val = "Different lengths!"
+    for actual, expected in itertools.zip_longest(
+        actual_shapes, expected_shapes, fillvalue=fill_val
+    ):
+        if isinstance(actual, str) or isinstance(expected, str):
+            assert False, f"Different numbers of shapes. Last: {actual=}, {expected=}"
         if actual is None:
             assert expected is None
-            continue
         expected_shape_type_name = shape_codes_names_and_strategies[code_ex][0]
         assert actual.shapeTypeName in (
             "NULL",
@@ -890,29 +893,38 @@ def test_shp_editor_truncating(
         _assert_reader_matches_expected_shapes(r, code, expected)
 
 
+def _calculate_expected(
+    original_shapes: list[ShapeT],
+    insertions: list[tuple[int, list[ShapeT]]],
+    deletions: set[int],
+) -> Iterator[ShapeT]:
+
+    # insertions might contain repeated indices
+    collated_insertions: dict[int, list[ShapeT]] = collections.defaultdict(list)
+    for i, shapes in insertions:
+        if isinstance(shapes, shp.Shape):
+            collated_insertions[i].append(cast(ShapeT, shapes))
+        else:
+            collated_insertions[i].extend(shapes)
+
+    for i, shape in enumerate(original_shapes):
+        yield from collated_insertions[i]
+        if i in deletions:
+            continue
+        yield shape
+
+
 @pytest.mark.hypothesis
 @given(code_shapes_insertions_and_deletions=code_shapes_insertions_and_deletions())
-def test_shp_editor_yield_shapes_with_modifications(
+def test_shp_editor_iter_modified_shapes(
     code_shapes_insertions_and_deletions: tuple[
-        int, list[ShapeT], list[tuple[int, list[ShapeT]]], list[int]
+        int, list[ShapeT], list[tuple[int, list[ShapeT]]], set[int]
     ],
 ) -> None:
 
     code, original_shapes, insertions, deletions = code_shapes_insertions_and_deletions
 
-    collated_insertions = collections.defaultdict(list)
-    for i, shapes in insertions:
-        if isinstance(shapes, shp.Shape):
-            collated_insertions[i].append(shapes)
-        else:
-            collated_insertions[i].extend(shapes)  # type: ignore[arg-type]
-
-    expected = []
-    for i, shape in enumerate(original_shapes):
-        expected.extend(collated_insertions[i])
-        if i in deletions:
-            continue
-        expected.append(shape)  # type: ignore[arg-type]
+    expected = _calculate_expected(original_shapes, insertions, deletions)
 
     original_stream = io.BytesIO()
 
@@ -922,12 +934,40 @@ def test_shp_editor_yield_shapes_with_modifications(
 
     with shp.ShpEditor(shp=original_stream, strict=True) as e:
         actual = list(
-            e._yield_shapes_with_modifications(
-                insertions=insertions, deletions=deletions
-            )
+            e._iter_modified_shapes(insertions=insertions, deletions=deletions)
         )
 
     _assert_actual_matches_expected_shapes(actual, expected, code)
+
+
+@pytest.mark.hypothesis
+@given(code_shapes_insertions_and_deletions=code_shapes_insertions_and_deletions())
+def test_shp_editor_copy_shapes_with_modifications_to(
+    code_shapes_insertions_and_deletions: tuple[
+        int, list[ShapeT], list[tuple[int, list[ShapeT]]], set[int]
+    ],
+) -> None:
+
+    code, original_shapes, insertions, deletions = code_shapes_insertions_and_deletions
+
+    expected = _calculate_expected(original_shapes, insertions, deletions)
+
+    original_stream = io.BytesIO()
+
+    with shp.ShpWriter(shp=original_stream, strict=True) as w:
+        for shape in original_shapes:
+            w.shape(shape)
+
+    new_stream = io.BytesIO()
+
+    with shp.ShpEditor(shp=original_stream, strict=True) as e:
+        e._copy_shapes_with_modifications_to(
+            new_stream, insertions=insertions, deletions=deletions
+        )
+
+    with shp.ShpReader(shp=new_stream, strict=True) as r:
+        _assert_actual_matches_expected_shapes(r.shapes(), expected, code)
+        # _assert_reader_matches_expected_shapes(r, code, expected)
 
 
 @pytest.mark.hypothesis

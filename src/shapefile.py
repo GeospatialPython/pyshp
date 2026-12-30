@@ -45,6 +45,7 @@ from typing import (
     Literal,
     NamedTuple,
     Protocol,
+    Self,
     SupportsIndex,
     TypedDict,
     TypeVar,
@@ -3042,9 +3043,6 @@ def ensure_within_bounds(i: int, num_records: int) -> int:
     return i
 
 
-_HasExitStackT = TypeVar("_HasExitStackT", bound="_HasExitStack")
-
-
 # Use ExitStack to Support not closing opened file objects passed in e.g.(handled by some
 # external context manager, or the caller manually calling .close).
 #
@@ -3061,7 +3059,7 @@ class _HasExitStack:
     def __init__(self) -> None:
         self.exit_stack = ExitStack()
 
-    def __enter__(self: _HasExitStackT) -> _HasExitStackT:
+    def __enter__(self: Self) -> Self:
         return self
 
     def __exit__(
@@ -3904,9 +3902,6 @@ class ShapeHeaderInfo(NamedTuple):
         return self.offset + 8 + self.length_B
 
 
-_ShpReaderT = TypeVar("_ShpReaderT", bound="ShpReader")
-
-
 class ShpReader(_HasExitStack):
     """Reads a .shp file."""
 
@@ -3914,10 +3909,10 @@ class ShpReader(_HasExitStack):
 
     @classmethod
     def try_to_get(
-        cls: type[_ShpReaderT],
+        cls,
         shp: str | PathLike[Any] | ReadSeekableBinStream,
         strict: bool = False,
-    ) -> _ShpReaderT | None:
+    ) -> Self | None:
         try:
             return cls(shp=shp, strict=strict)
         except (AttributeError, io.UnsupportedOperation, StructError):
@@ -6145,7 +6140,7 @@ class ShpEditor(_HasExitStack):
             if s.shapeType in PointZ_shapeTypes | _HasZ_shapeTypes:
                 self.shp_writer.update_file_zbox(cast(_HasZ | PointZ, s))
 
-    def _yield_shapes_with_modifications(
+    def _iter_modified_shapes(
         self,
         insertions: Iterable[tuple[int, Shape | Iterable[Shape]]] = (),
         *,
@@ -6180,10 +6175,8 @@ class ShpEditor(_HasExitStack):
         deletions: Container[int] = (),
     ) -> None:
 
-        self.shp_writer.write_header()
-
         with ShpWriter(file, strict=self.strict) as shp_writer:
-            for shape in self._yield_shapes_with_modifications(
+            for shape in self._iter_modified_shapes(
                 insertions=insertions, deletions=deletions
             ):
                 shp_writer.shape(shape)
