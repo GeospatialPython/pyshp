@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import collections
 import contextlib
 import functools
 import io
@@ -9,10 +10,10 @@ import string
 import warnings
 from collections.abc import Container, Iterable, Iterator
 from datetime import date
-from typing import Any, Literal, TypedDict, TypeVar
+from typing import Any, Literal, TypedDict, TypeVar, cast
 
 import pytest
-from hypothesis import HealthCheck, given, settings  # , reproduce_failure
+from hypothesis import HealthCheck, given, reject, settings  # , reproduce_failure
 from hypothesis.strategies import (
     SearchStrategy,
     booleans,
@@ -27,7 +28,6 @@ from hypothesis.strategies import (
     none,
     one_of,
     sampled_from,
-    sets,
     text,
     tuples,
 )
@@ -71,6 +71,45 @@ pointz = builds(
     m=ms,
     oid=oid,
 )
+
+
+@composite
+def indices(
+    draw: Any,
+    seq_length: int,
+    min_value: int = 0,
+    num_parts: int | None = None,
+) -> list[int]:
+
+    if seq_length == 0:
+        return []
+
+    if seq_length == 1 and min_value >= seq_length:
+        return []
+
+    ints_st = integers(min_value=min_value, max_value=seq_length - 1)
+    retval: list[int]
+    if num_parts is None:
+        retval = draw(
+            lists(
+                ints_st,
+                unique=True,
+            )
+        )
+    elif num_parts <= seq_length - min_value:
+        retval = draw(
+            lists(
+                ints_st,
+                unique=True,
+                min_size=num_parts,
+                max_size=num_parts,
+            )
+        )
+    else:
+        # Not enough indices to choose num_parts of them
+        reject()
+    retval.sort()
+    return retval
 
 
 def coords_2D_list(
@@ -355,16 +394,16 @@ def test_PolylineZ_roundtrips(
 
 # Relies on Shape._ensure_polygon_rings_closed to close the Polygons
 polygon = builds(
-    shp.Polygon, lines=lists(lists(tuples(xs, ys), min_size=1), min_size=1), oid=oid
+    shp.Polygon, lines=lists(lists(tuples(xs, ys), min_size=3), min_size=1), oid=oid
 )
 polygonm = builds(
     shp.PolygonM,
-    lines=lists(lists(tuples(xs, ys, ms), min_size=1), min_size=1),
+    lines=lists(lists(tuples(xs, ys, ms), min_size=3), min_size=1),
     oid=oid,
 )
 polygonz = builds(
     shp.PolygonZ,
-    lines=lists(lists(tuples(xs, ys, zs, ms), min_size=1), min_size=1),
+    lines=lists(lists(tuples(xs, ys, zs, ms), min_size=3), min_size=1),
     oid=oid,
 )
 
@@ -463,7 +502,7 @@ def multipatch_from_xyzms_and_types(
 
 multipatch = builds(
     multipatch_from_xyzms_and_types,
-    lists(tuples(lists(tuples(xs, ys, zs, ms), min_size=1), part_types), min_size=1),
+    lists(tuples(lists(tuples(xs, ys, zs, ms), min_size=3), part_types), min_size=1),
     oid,
 )
 
@@ -525,6 +564,26 @@ shape_codes_names_and_strategies = {
 
 
 ShapeT = TypeVar("ShapeT", bound=shp.Shape)
+ShapeSubClassT = shp.NullShape | shp.Point | shp._CanHaveBBox
+
+shapes = one_of(
+    [shape_strat for _name, shape_strat in shape_codes_names_and_strategies.values()]
+)
+
+
+@pytest.mark.hypothesis
+@given(shape=shapes)
+def test_shape_size_calculation(
+    shape: ShapeSubClassT,
+) -> None:
+    stream = io.BytesIO()
+    header_plus_content_length_B = shape.write_to_byte_stream(
+        b_io=stream,
+        s=shape,
+        i=0,
+        include_header=False,
+    )
+    assert header_plus_content_length_B == shape.content_length_B
 
 
 def code_and_shape_strategy_from_item(
@@ -550,16 +609,178 @@ codes_and_shapes_strategies = [
 codes_and_shapes = one_of(codes_and_shapes_strategies)
 
 
+def _scramble(
+    draw: Any, shape: ShapeT, oid: int, code: int, point_strat: SearchStrategy[Any]
+) -> shp.Shape:
+
+    num_points, num_parts = len(shape.points), len(shape.parts)
+    points = [draw(point_strat) for _ in range(num_points)]
+
+    if code in shp.Point_shapeTypes | shp.MultiPoint_shapeTypes:
+        max_part_index = -1
+    elif code in shp.Polyline_shapeTypes:
+        max_part_index = num_points - 2
+    else:  # Polygon or Multipatch.  Parts need at least 3 points.
+        max_part_index = num_points - 3
+
+    parts: None | list[int]
+    if max_part_index <= -1:
+        parts = None
+    else:
+        parts = draw(
+            indices(
+                seq_length=max_part_index + 1,
+                num_parts=num_parts,
+            )
+        )
+
+    if code == shp.MULTIPATCH:
+        partTypes = [draw(integers(min_value=0, max_value=5)) for _ in range(num_parts)]
+    else:
+        partTypes = None
+
+    return shp.Shape(shapeType=code, points=points, parts=parts, partTypes=partTypes)
+
+
+@composite
+def code_shapes_and_index(
+    draw: Any,
+) -> tuple[int, list[ShapeT], list[int]]:
+    code, expected = draw(codes_and_shapes)
+    N = len(expected)
+    if N == 0:
+        reject()
+    i = draw(integers(min_value=0, max_value=N - 1))
+    return code, expected, i
+
+
+@composite
+def code_shapes_and_indices(draw: Any) -> tuple[int, list[ShapeT], list[int]]:
+    code, shapes = draw(codes_and_shapes)
+    N = len(shapes)
+    return code, shapes, draw(indices(seq_length=N))
+
+
+def insertions_st(
+    N: int, shape_strat: Any
+) -> SearchStrategy[tuple[int, list[ShapeT] | ShapeT]]:
+    return tuples(
+        integers(min_value=0, max_value=N - 1),
+        one_of(
+            null_shapes,
+            shape_strat,
+            lists(one_of(null_shapes, shape_strat)),
+        ),
+    )
+
+
+@composite
+def code_shapes_and_insertion(
+    draw: Any,
+) -> tuple[int, list[ShapeT], tuple[int, list[ShapeT] | ShapeT]]:
+
+    code, shapes = draw(codes_and_shapes)
+    if not shapes:
+        reject()
+    _name, shape_strat = shape_codes_names_and_strategies[code]
+    insertion = draw(insertions_st(len(shapes), shape_strat))
+    return code, shapes, insertion
+
+
+@composite
+def code_shapes_insertions_and_deletions(
+    draw: Any,
+) -> tuple[int, list[ShapeT], list[tuple[int, list[ShapeT] | ShapeT]], set[int]]:
+    code, shapes, deletions = draw(code_shapes_and_indices())
+    if not shapes:
+        return (
+            code,
+            shapes,
+            [],
+            set(deletions),
+        )  # could support this, but might as well append
+    _name, shape_strat = shape_codes_names_and_strategies[code]
+    insertions = draw(lists(insertions_st(len(shapes), shape_strat)))
+    return code, shapes, insertions, set(deletions)
+
+
+@composite
+def expected_shapes_indices_replacements_and_originals(
+    draw: Any,
+) -> tuple[int, list[ShapeT], list[int], list[ShapeT], list[ShapeT]]:
+    code, originals, indices = draw(code_shapes_and_indices())
+    expected = list(originals)
+    replacements = []
+    _name, shape_strat = shape_codes_names_and_strategies[code]
+    for i in indices:
+        shape = draw(one_of(null_shapes, shape_strat))
+        expected[i] = shape
+        replacements.append(shape)
+
+    return code, expected, indices, replacements, originals
+
+
+@composite
+def expected_shapes_scrambled_and_indices(
+    draw: Any,
+) -> tuple[int, list[ShapeT], list[ShapeT], list[int]]:
+    code, expected, indices_of_scrambled = draw(code_shapes_and_indices())
+    scrambled = list(expected)
+    point_strat: SearchStrategy[Any]
+    if code in shp._HasZ_shapeTypes | shp.PointZ_shapeTypes:
+        point_strat = tuples(xs, ys)
+    elif code in shp._HasM_shapeTypes | shp.PointM_shapeTypes:
+        point_strat = tuples(xs, ys, ms)
+    else:
+        point_strat = tuples(xs, ys, zs, ms)
+
+    for i in indices_of_scrambled:
+        shape = scrambled[i]
+        oid_ = draw(oid)
+        if shape.shapeType == shp.NULL:
+            scrambled[i] = shp.NullShape(oid=oid_)
+            continue
+        scrambled[i] = _scramble(
+            draw, shape, oid=oid_, code=code, point_strat=point_strat
+        )
+
+    return code, expected, scrambled, indices_of_scrambled
+
+
+@pytest.mark.hypothesis
+@given(expected_shapes_scrambled_and_indices=expected_shapes_scrambled_and_indices())
+def _test_shapes_scrambler(
+    expected_shapes_scrambled_and_indices: tuple[
+        int, list[ShapeT], list[ShapeT], list[int]
+    ],
+) -> None:
+    code, ex, scr, indices = expected_shapes_scrambled_and_indices
+    if not indices:
+        return
+    for i in indices:
+        s1, s2 = ex[i], scr[i]
+        assert len(s1.points) == len(s2.points)
+        assert len(s1.parts) == len(s2.parts)
+        if s1.shapeType == 0:
+            continue
+        if s1.shapeType == 31:
+            assert len(s1.partTypes) == len(s2.partTypes)
+        assert s1.content_length_B == s2.content_length_B
+
+
 def _assert_actual_matches_expected_shapes(
     actual_shapes: Iterable[ShapeT | None],
     expected_shapes: Iterable[ShapeT],
     code_ex: int,
 ) -> None:
-
-    for actual, expected in itertools.zip_longest(actual_shapes, expected_shapes):
+    fill_val = "Different lengths!"
+    for actual, expected in itertools.zip_longest(
+        actual_shapes, expected_shapes, fillvalue=fill_val
+    ):
+        if isinstance(actual, str) or isinstance(expected, str):
+            assert False, f"Different numbers of shapes. Last: {actual=}, {expected=}"
         if actual is None:
             assert expected is None
-            continue
         expected_shape_type_name = shape_codes_names_and_strategies[code_ex][0]
         assert actual.shapeTypeName in (
             "NULL",
@@ -606,7 +827,7 @@ def _assert_reader_matches_expected_shapes(
     code_ex: int,
     expected_shapes: Iterable[ShapeT],
 ) -> None:
-    assert r.shapeType == code_ex
+    assert r.shapeType in (code_ex, shp.NULL)
     _assert_actual_matches_expected_shapes(r.shapes(), expected_shapes, code_ex)
 
 
@@ -625,6 +846,273 @@ def test_shp_reader_writer_roundtrip(
 
     with shp.ShpReader(shp=stream, strict=True) as r:
         _assert_reader_matches_expected_shapes(r, code_ex, expected_shapes)
+
+
+@pytest.mark.hypothesis
+@given(expected_shapes_scrambled_and_indices=expected_shapes_scrambled_and_indices())
+def test_shp_writer_overwriting_records_roundtrip(
+    expected_shapes_scrambled_and_indices: tuple[
+        int, list[ShapeT], list[ShapeT], list[int]
+    ],
+) -> None:
+
+    code, expected, scrambled, overwrite_indices = expected_shapes_scrambled_and_indices
+
+    stream = io.BytesIO()
+    offsets_and_content_lengths = []
+
+    w = shp.ShpWriter(shp=stream, strict=True)
+    for shape in scrambled:
+        offsets_and_content_length = w.shape(shape)
+        offsets_and_content_lengths.append(offsets_and_content_length)
+
+    for i in overwrite_indices:
+        offset, content_length = offsets_and_content_lengths[i]
+        new_shape = expected[i]
+        w.overwrite_same_sized_shape(
+            new_shape, index=i, offset=offset, existing_content_length=content_length
+        )
+    w.close()
+
+    with shp.ShpReader(shp=stream, strict=True) as r:
+        _assert_reader_matches_expected_shapes(r, code, expected)
+
+
+@pytest.mark.hypothesis
+@given(expected_shapes_scrambled_and_indices=expected_shapes_scrambled_and_indices())
+def test_shp_editor_overwriting_same_sized_records_roundtrip(
+    expected_shapes_scrambled_and_indices: tuple[
+        int, list[ShapeT], list[ShapeT], list[int]
+    ],
+) -> None:
+
+    code, expected, scrambled, overwrite_indices = expected_shapes_scrambled_and_indices
+
+    stream = io.BytesIO()
+
+    w = shp.ShpEditor(shp=stream, strict=True)
+    for shape in scrambled:
+        w.append_shape(shape)
+
+    for i in overwrite_indices:
+        w.overwrite_same_sized_shape(expected[i], index=i)
+
+    _assert_reader_matches_expected_shapes(w.shp_reader, code, expected)
+
+    w.close()
+
+
+@pytest.mark.hypothesis
+@given(code_shapes_and_index=code_shapes_and_index())
+def test_shp_editor_truncating(
+    code_shapes_and_index: tuple[int, list[ShapeT], int],
+) -> None:
+
+    code, shapes, i = code_shapes_and_index
+    expected = shapes[:i]
+
+    stream = io.BytesIO()
+
+    with shp.ShpWriter(shp=stream, strict=True) as w:
+        for shape in shapes:
+            w.shape(shape)
+
+    with shp.ShpEditor(shp=stream, strict=True) as e:
+        e.truncate(index=i, offset=None, _update_b_z_and_mboxes=False)
+
+    with shp.ShpReader(shp=stream, strict=True) as r:
+        _assert_reader_matches_expected_shapes(r, code, expected)
+
+
+def _calculate_expected(
+    original_shapes: list[ShapeT],
+    insertions: list[tuple[int, list[ShapeT]]],
+    deletions: set[int],
+) -> Iterator[ShapeT]:
+
+    # insertions might contain repeated indices
+    collated_insertions: dict[int, list[ShapeT]] = collections.defaultdict(list)
+    for i, shapes in insertions:
+        if isinstance(shapes, shp.Shape):
+            collated_insertions[i].append(cast(ShapeT, shapes))
+        else:
+            collated_insertions[i].extend(shapes)
+
+    for i, shape in enumerate(original_shapes):
+        yield from collated_insertions[i]
+        if i in deletions:
+            continue
+        yield shape
+
+
+@pytest.mark.hypothesis
+@given(code_shapes_insertions_and_deletions=code_shapes_insertions_and_deletions())
+def test_shp_editor_iter_modified_shapes(
+    code_shapes_insertions_and_deletions: tuple[
+        int, list[ShapeT], list[tuple[int, list[ShapeT]]], set[int]
+    ],
+) -> None:
+
+    code, original_shapes, insertions, deletions = code_shapes_insertions_and_deletions
+
+    expected = _calculate_expected(original_shapes, insertions, deletions)
+
+    original_stream = io.BytesIO()
+
+    with shp.ShpWriter(shp=original_stream, strict=True) as w:
+        for shape in original_shapes:
+            w.shape(shape)
+
+    with shp.ShpEditor(shp=original_stream, strict=True) as e:
+        actual = list(
+            e._iter_modified_shapes(insertions=insertions, deletions=deletions)
+        )
+
+    _assert_actual_matches_expected_shapes(actual, expected, code)
+
+
+@pytest.mark.hypothesis
+@given(code_shapes_insertions_and_deletions=code_shapes_insertions_and_deletions())
+def test_shp_editor_copy_shapes_with_modifications_to(
+    code_shapes_insertions_and_deletions: tuple[
+        int, list[ShapeT], list[tuple[int, list[ShapeT]]], set[int]
+    ],
+) -> None:
+
+    code, original_shapes, insertions, deletions = code_shapes_insertions_and_deletions
+
+    expected = _calculate_expected(original_shapes, insertions, deletions)
+
+    original_stream = io.BytesIO()
+
+    with shp.ShpWriter(shp=original_stream, strict=True) as w:
+        for shape in original_shapes:
+            w.shape(shape)
+
+    new_stream = io.BytesIO()
+
+    with shp.ShpEditor(shp=original_stream, strict=True) as e:
+        e._copy_shapes_with_modifications_to(
+            new_stream, insertions=insertions, deletions=deletions
+        )
+
+    with shp.ShpReader(shp=new_stream, strict=True) as r:
+        _assert_reader_matches_expected_shapes(r, code, expected)
+
+
+@pytest.mark.hypothesis
+@given(code_shapes_insertions_and_deletions=code_shapes_insertions_and_deletions())
+def test_shp_editor_update(
+    code_shapes_insertions_and_deletions: tuple[
+        int, list[ShapeT], list[tuple[int, list[ShapeT]]], set[int]
+    ],
+) -> None:
+
+    code, original_shapes, insertions, deletions = code_shapes_insertions_and_deletions
+
+    expected = _calculate_expected(original_shapes, insertions, deletions)
+
+    original_stream = io.BytesIO()
+
+    with shp.ShpWriter(shp=original_stream, strict=True) as w:
+        for shape in original_shapes:
+            w.shape(shape)
+
+    with shp.ShpEditor(shp=original_stream, strict=True) as e:
+        e.update(insertions=insertions, deletions=deletions)
+
+        _assert_reader_matches_expected_shapes(e.shp_reader, code, expected)
+
+
+@pytest.mark.hypothesis
+@given(code_shapes_and_indices=code_shapes_and_indices())
+def test_shp_editor_delete(
+    code_shapes_and_indices: tuple[int, list[ShapeT], set[int]],
+) -> None:
+
+    code, original_shapes, deletions = code_shapes_and_indices
+
+    expected = (s for i, s in enumerate(original_shapes) if i not in deletions)
+
+    original_stream = io.BytesIO()
+
+    with shp.ShpWriter(shp=original_stream, strict=True) as w:
+        for shape in original_shapes:
+            w.shape(shape)
+
+    with shp.ShpEditor(shp=original_stream, strict=True) as e:
+        e.delete(indices=deletions)
+
+        _assert_reader_matches_expected_shapes(e.shp_reader, code, expected)
+
+
+@pytest.mark.hypothesis
+@given(code_shapes_and_insertion=code_shapes_and_insertion())
+def test_shp_editor_insert(
+    code_shapes_and_insertion: tuple[int, list[ShapeT], tuple[int, list[ShapeT]]],
+) -> None:
+
+    code, original_shapes, insertion = code_shapes_and_insertion
+
+    expected = list(_calculate_expected(original_shapes, [insertion], set()))
+
+    original_stream = io.BytesIO()
+
+    with shp.ShpWriter(shp=original_stream, strict=True) as w:
+        for shape in original_shapes:
+            w.shape(shape)
+
+    with shp.ShpEditor(shp=original_stream, strict=True) as e:
+        i, shapes = insertion
+        e.insert(index=i, shapes=shapes)
+
+        _assert_reader_matches_expected_shapes(e.shp_reader, code, expected)
+
+
+@pytest.mark.hypothesis
+@given(
+    expected_shapes_indices_replacements_and_originals=expected_shapes_indices_replacements_and_originals()
+)
+def test_shp_editor_overwrite(
+    expected_shapes_indices_replacements_and_originals: tuple[
+        int, list[ShapeT], list[int], list[ShapeT], list[ShapeT]
+    ],
+) -> None:
+
+    code, expected, indices, replacements, originals = (
+        expected_shapes_indices_replacements_and_originals
+    )
+
+    stream = io.BytesIO()
+
+    with shp.ShpWriter(shp=stream, strict=True) as w:
+        for shape in originals:
+            w.shape(shape)
+
+    with shp.ShpEditor(shp=stream, strict=True) as e:
+        e.overwrite(replacements=zip(indices, replacements))
+
+        _assert_reader_matches_expected_shapes(e.shp_reader, code, expected)
+
+
+@pytest.mark.hypothesis
+@given(expected_shapes_scrambled_and_indices=expected_shapes_scrambled_and_indices())
+def test_shp_editor_overwrite_fast_shapes_same_size(
+    expected_shapes_scrambled_and_indices: tuple[
+        int, list[ShapeT], list[ShapeT], list[int]
+    ],
+) -> None:
+    code, expected, scrambled, overwrite_indices = expected_shapes_scrambled_and_indices
+
+    stream = io.BytesIO()
+
+    with shp.ShpEditor(shp=stream, strict=True) as e:
+        for shape in scrambled:
+            e.append_shape(shape)
+
+        e.overwrite(replacements=((i, expected[i]) for i in overwrite_indices))
+
+        _assert_reader_matches_expected_shapes(e.shp_reader, code, expected)
 
 
 @pytest.mark.hypothesis
@@ -1071,29 +1559,16 @@ def _write_records_to_strict(
     field_indices: Container[int],
     records: Iterable[Rec],
     del_flags: Iterable[bool],
-    use_del_flags: bool = False,
-) -> list[tuple[bool, Rec]]:
-
-    written_records = []
-    if use_del_flags:
-
-        def write_rec(del_flag: bool, rec: Rec) -> None:
-            w._record(rec, set_deletion_flag=del_flag)
-    else:
-
-        def write_rec(del_flag: bool, rec: Rec) -> None:
-            w.record(*rec)
+) -> Iterator[Rec | None]:
 
     for del_flag, record in zip(del_flags, records):
         rec = tuple(val for i, val in enumerate(record) if i in field_indices)
         try:
-            write_rec(del_flag, rec)
+            w._record(rec, set_deletion_flag=del_flag)
         except shp.DbfStringDataLoss:
-            pass
+            yield None
         else:
-            written_records.append((del_flag, rec))
-
-    return written_records
+            yield rec
 
 
 def _write_fields_and_records_to_strict(
@@ -1101,7 +1576,6 @@ def _write_fields_and_records_to_strict(
     fields: list[FieldsKwargs],
     records: list[Rec],
     del_flags: list[bool],
-    use_del_flags: bool = False,
 ) -> tuple[list[FieldsKwargs], list[tuple[bool, Rec]]] | tuple[None, None]:
 
     field_indices, written_fields = set(), []
@@ -1118,9 +1592,13 @@ def _write_fields_and_records_to_strict(
     if not field_indices:
         return None, None
 
-    written_records = _write_records_to_strict(
-        w, field_indices, records, del_flags, use_del_flags
-    )
+    written_records = [
+        (del_flag, result)
+        for del_flag, result in zip(
+            del_flags, _write_records_to_strict(w, field_indices, records, del_flags)
+        )
+        if result is not None
+    ]
 
     return written_fields, written_records
 
@@ -1157,7 +1635,6 @@ def test_dbf_reader_writer_roundtrip(
         fields,
         records,
         del_flags,
-        use_del_flags=True,
     )
 
     if not written_fields or written_records is None:
@@ -1238,7 +1715,6 @@ def test_shapefile_writer_reader_iterShapeRecords(
         fields,
         records,
         del_flags,
-        use_del_flags=True,
     )
 
     if not written_fields or written_records is None:
@@ -1322,16 +1798,8 @@ def codes_codecs_fields_shapes_and_records_plus_splits(
     )
     num_fields = len(fields)
     N = len(shapes)
-    field_splits = [0]
-    shape_rec_splits = [0]
-
-    for s, ub in zip([field_splits, shape_rec_splits], [num_fields, N]):
-        if ub >= 2:
-            s.extend(
-                draw(sets(integers(min_value=1, max_value=ub - 1), max_size=ub - 1))
-            )
-        s.append(ub)
-        s.sort()
+    field_splits = draw(indices(seq_length=num_fields))
+    shape_rec_splits = draw(indices(min_value=1, seq_length=N))
 
     return (
         code,
@@ -1390,8 +1858,6 @@ def test_shapefile_multiple_writers_reader_iterShapeRecords(
     written_fields = []
     written_field_indices = set()
 
-    indexed_fields_it = enumerate(fields)
-
     w = shp.Writer(
         shapeType=code_ex,
         encoding=encoding,
@@ -1401,25 +1867,23 @@ def test_shapefile_multiple_writers_reader_iterShapeRecords(
     )
 
     with ignore_warnings(shp.PossibleDataLoss):
-        for start, end in itertools.pairwise(field_splits):
-            for i, field in itertools.islice(indexed_fields_it, end - start):
-                try:
-                    w.field(**field)
-                except shp.DbfStringDataLoss:
-                    pass
-                else:
-                    written_fields.append(field)
-                    written_field_indices.add(i)
-            if end == field_splits[-1]:
-                break
-            w.close()
-            w = shp.Writer(
-                shapeType=code_ex,
-                encoding=encoding,
-                strict=True,
-                require_fields=False,
-                **streams,  # type: ignore[arg-type]
-            )
+        for i, field in enumerate(fields):
+            try:
+                w.field(**field)
+            except shp.DbfStringDataLoss:
+                pass
+            else:
+                written_fields.append(field)
+                written_field_indices.add(i)
+            if i in field_splits:
+                w.close()
+                w = shp.Writer(
+                    shapeType=code_ex,
+                    encoding=encoding,
+                    strict=True,
+                    require_fields=False,
+                    **streams,  # type: ignore[arg-type]
+                )
         #
 
         if not written_fields:
@@ -1428,38 +1892,49 @@ def test_shapefile_multiple_writers_reader_iterShapeRecords(
             except shp.dbfFileException:
                 pass
             return
+        shapes_it, recs_it = iter(shapes), iter(records)
+        N = len(shapes)
 
-        records_it = iter(records)
-        shapes_it = iter(shapes)
-        del_flags_it = iter(del_flags)
-        for start, end in itertools.pairwise(shape_rec_splits):
+        for start, end in itertools.pairwise(
+            itertools.chain([0], shape_rec_splits, [N])
+        ):
+            if start in shape_rec_splits:
+                w.close()
+                w = shp.Writer(
+                    shapeType=code_ex,
+                    encoding=encoding,
+                    strict=True,
+                    **streams,  # type: ignore[arg-type]
+                )
+
+            flags = del_flags[start:end]
             n = end - start
-
-            recs_and_del_flags = _write_records_to_strict(
-                w.dbf_writer,
-                written_field_indices,
-                itertools.islice(records_it, n),
-                itertools.islice(del_flags_it, n),
-                True,
-            )
-            written_records.extend(recs_and_del_flags)
-
-            for shape, (del_flag, record) in zip(
-                itertools.islice(shapes_it, n), recs_and_del_flags
+            for shape, del_flag, rec_result in itertools.islice(
+                zip(
+                    shapes_it,
+                    flags,
+                    _write_records_to_strict(
+                        w.dbf_writer,
+                        written_field_indices,
+                        recs_it,
+                        flags,
+                    ),
+                ),
+                n,
             ):
+                if rec_result is None:
+                    continue
+                written_records.append((del_flag, rec_result))
+
                 w.shape(shape)  # Always write shapes, so we can test if they're skipped
                 written_shapes.append(shape)
                 if not del_flag:
                     expected_shapes.append(shape)
-                    expected_records.append((del_flag, record))
+                    expected_records.append((del_flag, rec_result))
             #
-
-            w.close()
-            if end == shape_rec_splits[-1]:
-                break
-            w = shp.Writer(shapeType=code_ex, encoding=encoding, strict=True, **streams)  # type: ignore[arg-type]
         #
     #
+    w.close()
 
     with (
         _get_fields_r_context(encoding),

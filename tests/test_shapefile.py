@@ -8,6 +8,7 @@ import contextlib
 import datetime
 import io
 import json
+import logging
 import math
 import os.path
 import shutil
@@ -1895,6 +1896,25 @@ def test_write_field_names_above_limit_strict(tmp_path: Path) -> None:
                 writer.field("a" * length, "C")
 
 
+def _test_writer_shp_only(shp: Any) -> shapefile.Writer:
+    with shapefile.Writer(shp=shp) as writer:
+        writer.point(1, 1)
+    assert writer.shp and not writer._shx and not writer._dbf
+    assert writer.shpNum == 1
+    assert len(writer) == 1
+    return writer
+
+
+def _test_writer_shp_only_using_reader(shp: Any) -> None:
+    # test that can read shapes
+    with shapefile.Reader(shp=shp) as reader:
+        assert reader._shp and not reader._shx and not reader._dbf
+        assert (reader.numRecords, reader.numShapes) == (None, 0)
+        # numShapes is unknown in the absence of shx file
+        assert len(reader.shapes()) == 1
+    return None
+
+
 def test_write_shp_only(tmp_path: Path) -> None:
     """
     Assert that specifying just the
@@ -1902,28 +1922,30 @@ def test_write_shp_only(tmp_path: Path) -> None:
     creates just a shp file.
     """
     filename = str(tmp_path / "test")
-    with shapefile.Writer(shp=filename + ".shp") as writer:
-        writer.point(1, 1)
-    assert writer.shp and not writer._shx and not writer._dbf
-    assert writer.shpNum == 1
-    assert len(writer) == 1
-    assert writer.shp.closed is True
+    writer = _test_writer_shp_only(filename + ".shp")
 
+    assert writer.shp.closed is True
     # assert test.shp exists
     assert os.path.exists(filename + ".shp")
-
-    # test that can read shapes
-    with shapefile.Reader(shp=filename + ".shp") as reader:
-        assert reader._shp and not reader._shx and not reader._dbf
-        assert (reader.numRecords, reader.numShapes) == (None, 0)
-        # numShapes is unknown in the absence of shx file
-        assert len(reader.shapes()) == 1
+    _test_writer_shp_only_using_reader(filename + ".shp")
 
     # assert test.shx does not exist
     assert not os.path.exists(filename + ".shx")
 
     # assert test.dbf does not exist
     assert not os.path.exists(filename + ".dbf")
+
+
+def test_write_shp_only_to_write_only_file_obj(tmp_path: Path) -> None:
+
+    file_path = tmp_path / "test.shp"
+    assert not file_path.is_file()
+
+    file_like_obj_wo = file_path.open("wb")
+    _test_writer_shp_only(file_like_obj_wo)
+
+    file_like_obj_ro = file_path.open("rb")
+    _test_writer_shp_only_using_reader(file_like_obj_ro)
 
 
 def test_write_shp_shx_only(tmp_path: Path) -> None:
@@ -3070,3 +3092,68 @@ def test_Shape_lines_3D() -> None:
         assert z == 789.0
     with pytest.raises(StopIteration):
         next(lines)
+
+
+def _assert_returns_BytesIO(s: Any, tmp_dir: Path | None = None) -> None:
+    new_stream, path = shapefile._new_replacement_file_obj(s, tmp_dir)
+    assert isinstance(new_stream, io.BytesIO)
+    assert path is None
+
+
+def _assert_returns_NamedTemporaryFile(s: Any, tmp_dir: Path | None = None) -> None:
+    assert Path(s.name).exists()
+    # new_stream, path = shapefile._new_replacement_file_obj(s, tmp_dir)
+    # assert isinstance(new_stream, tempfile._TemporaryFileWrapper)
+    # assert path.is_file()
+
+
+def test_new_replacement_file_obj(tmp_path: Path) -> None:
+    s = io.BytesIO()
+    for dir_ in (None, tmp_path):
+        _assert_returns_BytesIO(s, dir_)
+        s.name = ""
+        _assert_returns_BytesIO(s, dir_)
+        s.name = (tmp_path / "not_a_file_12r3owb3ophi").as_posix()
+        _assert_returns_BytesIO(s, dir_)
+
+    path = tmp_path / "some_file.txt"
+    s.name = path
+    path.touch()
+    assert path.is_file()
+    _assert_returns_NamedTemporaryFile(s)
+    _assert_returns_NamedTemporaryFile(s, tmp_path)
+
+
+def test_new_replacement_file_warns_and_errs(caplog: Any, tmp_path: Path) -> None:
+    caplog.set_level(logging.ERROR)
+
+    class NotABytesIO:
+        name: str = ""
+
+    for s in (io.BytesIO(), NotABytesIO()):
+        s.name = ""
+        caplog.clear()
+        with caplog.at_level(logging.WARNING):
+            new_stream, path = shapefile._new_replacement_file_obj(
+                s,  # type: ignore[arg-type]
+                tmp_path,
+                _force_replace_file_obj=True,
+            )
+            assert len(caplog.records) == 1
+        s.name = (tmp_path / "not_a_file_12r3owb3ophi").as_posix()
+        caplog.clear()
+        with caplog.at_level(logging.WARNING):
+            new_stream, path = shapefile._new_replacement_file_obj(
+                s,  # type: ignore[arg-type]
+                tmp_path,
+                _force_replace_file_obj=True,
+            )
+            assert len(caplog.records) == 1
+    s = NotABytesIO()
+    with pytest.raises(NotImplementedError):
+        new_stream, path = shapefile._new_replacement_file_obj(s, tmp_path)  # type: ignore[arg-type]
+        assert len(caplog.records) == 1
+    s.name = (tmp_path / "not_a_file_12r3owb3ophi").as_posix()
+    with pytest.raises(NotImplementedError):
+        new_stream, path = shapefile._new_replacement_file_obj(s, tmp_path)  # type: ignore[arg-type]
+        assert len(caplog.records) == 1

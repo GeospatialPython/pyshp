@@ -13,7 +13,7 @@ The Python Shapefile Library (PyShp) reads and writes ESRI Shapefiles in pure Py
 - **Author**: [Joel Lawhead](https://github.com/GeospatialPython)
 - **Maintainers**: [James Parrott](https://github.com/JamesParrott) & [Karim Bahgat](https://github.com/karimbahgat)
 - **Version**: 3.2.1.dev
-- **Date**: 18th Dec 2026
+- **Date**: 30th Dec 2026
 - **License**: [MIT](https://github.com/GeospatialPython/pyshp/blob/master/LICENSE.TXT)
 
 ## Contents
@@ -94,20 +94,29 @@ I sincerely hope this library eliminates the mundane distraction of simply
 reading and writing data, and allows you to focus on the challenging and FUN
 part of your geospatial project.
 
-
 # Recent version Changes
 See also the Older version Changes section below
 
-## 3.2.1.dev
+## 3.2.1
 ### Features
+ - New ShpEditor class.  Supports in-place appending (normal shape writing), truncation, and
+ overwriting of identically sized shapes for all file objects.  For io.BytesIO and files
+ on disk, also supports shape insertion, deletion, and overwriting with shapes of any size.
+ - ShpReader can be notified when out of date, and its headers_cache cleared and re-read if
+ the .shp file changes.
  - Shx files headers' shape type, BBox, MBox, and ZBox are now visible.
  - Non-strict Readers warn instead of raising an exception, if Dbf
  terminator byte missing, or if the declared file size is too big.
  - Polylines, Polygons, now make visible lines, lines_2D and lines_3D generators.
+### File types
+ - Readers now support .shz files as well as .zip files (@chainyo).
+### Python 3.10 dropped
+ - Python's 3.11 `Self` and `*`'d types allowed the codebase to be cleaned up
 ### Fixes
  - Some bugs in Shapefile._from_geojson fixed.  It now processes the test GeoJSON data.
 
 ## 3.2.0
+*Final version to support Python 3.10*
 ### Writing data
  - Writer instances (plus Shp, Shx & DbfWriters) no longer overwrite existing files, and should be able to continue writing (appending shapes and records) to existing shapefiles.
  - Dates (in attribute records) can now be specified as tuples (of three integers).
@@ -329,6 +338,7 @@ shapeType Point do not have a bounding box 'bbox'.
 	...     if not name.startswith('_'):
 	...         name
 	'bbox'
+	'content_length_B'
 	'from_byte_stream'
 	'lines'
 	'lines_2D'
