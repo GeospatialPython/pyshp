@@ -4,7 +4,7 @@ It could easily be used by Pytest too in future, if test
 functions or classes are added.
 """
 
-from typing_extensions import assert_type
+from typing import assert_type
 
 from shapefile import (
     DbfReader,

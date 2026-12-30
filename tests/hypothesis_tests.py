@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import collections
 import contextlib
 import functools
 import io
@@ -654,13 +655,46 @@ def code_shapes_and_index(
 
 
 @composite
+def code_shapes_and_indices(draw: Any) -> tuple[int, list[ShapeT], list[int]]:
+    code, shapes = draw(codes_and_shapes)
+    N = len(shapes)
+    return code, shapes, draw(indices(seq_length=N))
+
+
+@composite
+def code_shapes_insertions_and_deletions(
+    draw: Any,
+) -> tuple[int, list[ShapeT], list[tuple[int, list[ShapeT] | ShapeT]], set[int]]:
+    code, shapes, deletions = draw(code_shapes_and_indices())
+    if not shapes:
+        return (
+            code,
+            shapes,
+            [],
+            set(deletions),
+        )  # could support this, but might as well append
+    _name, shape_strat = shape_codes_names_and_strategies[code]
+    insertions = draw(
+        lists(
+            tuples(
+                integers(min_value=0, max_value=len(shapes) - 1),
+                one_of(
+                    null_shapes,
+                    shape_strat,
+                    lists(one_of(null_shapes, shape_strat)),
+                ),
+            )
+        )
+    )
+    return code, shapes, insertions, set(deletions)
+
+
+@composite
 def expected_shapes_scrambled_and_indices(
     draw: Any,
 ) -> tuple[int, list[ShapeT], list[ShapeT], list[int]]:
-    code, expected = draw(codes_and_shapes)
-    N = len(expected)
+    code, expected, indices_of_scrambled = draw(code_shapes_and_indices)
     scrambled = list(expected)
-    indices_of_scrambled = draw(indices(seq_length=N))
     point_strat: SearchStrategy[Any]
     if code in shp._HasZ_shapeTypes | shp.PointZ_shapeTypes:
         point_strat = tuples(xs, ys)
@@ -812,7 +846,7 @@ def test_shp_writer_overwriting_records_roundtrip(
 
 @pytest.mark.hypothesis
 @given(expected_shapes_scrambled_and_indices=expected_shapes_scrambled_and_indices())
-def test_shp_editor_overwriting_records_roundtrip(
+def test_shp_editor_overwriting_same_sized_records_roundtrip(
     expected_shapes_scrambled_and_indices: tuple[
         int, list[ShapeT], list[ShapeT], list[int]
     ],
@@ -854,6 +888,46 @@ def test_shp_editor_truncating(
 
     with shp.ShpReader(shp=stream, strict=True) as r:
         _assert_reader_matches_expected_shapes(r, code, expected)
+
+
+@pytest.mark.hypothesis
+@given(code_shapes_insertions_and_deletions=code_shapes_insertions_and_deletions())
+def test_shp_editor_yield_shapes_with_modifications(
+    code_shapes_insertions_and_deletions: tuple[
+        int, list[ShapeT], list[tuple[int, list[ShapeT]]], list[int]
+    ],
+) -> None:
+
+    code, original_shapes, insertions, deletions = code_shapes_insertions_and_deletions
+
+    collated_insertions = collections.defaultdict(list)
+    for i, shapes in insertions:
+        if isinstance(shapes, shp.Shape):
+            collated_insertions[i].append(shapes)
+        else:
+            collated_insertions[i].extend(shapes)  # type: ignore[arg-type]
+
+    expected = []
+    for i, shape in enumerate(original_shapes):
+        expected.extend(collated_insertions[i])
+        if i in deletions:
+            continue
+        expected.append(shape)  # type: ignore[arg-type]
+
+    original_stream = io.BytesIO()
+
+    with shp.ShpWriter(shp=original_stream, strict=True) as w:
+        for shape in original_shapes:
+            w.shape(shape)
+
+    with shp.ShpEditor(shp=original_stream, strict=True) as e:
+        actual = list(
+            e._yield_shapes_with_modifications(
+                insertions=insertions, deletions=deletions
+            )
+        )
+
+    _assert_actual_matches_expected_shapes(actual, expected, code)
 
 
 @pytest.mark.hypothesis

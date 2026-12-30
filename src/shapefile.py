@@ -3303,7 +3303,7 @@ class DbfReader(_HasExitStack):
         """
 
         self.file.seek(0)
-        # The struct format str from DbfWriter._header is "<BBBBLHH20x"
+        # The struct format str from DbfWriter.write_header is "<BBBBLHH20x"
         self.version, self._year_since_1900, self._month, self._day = cast(
             tuple[int, int, int, int], unpack("<BBBB", self.file.read(4))
         )
@@ -5174,11 +5174,11 @@ class _WriterBase(_HasExitStack):
     def is_open(self) -> bool:
         return bool(self.file and _is_file_obj_open(self.file))
 
-    def _header(self) -> None:
+    def write_header(self) -> None:
         raise NotImplementedError
 
     def close(self) -> None:
-        self._header()
+        self.write_header()
         if self.is_open():
             _try_to_flush_file_obj(self.file)
         super().close()
@@ -5227,7 +5227,7 @@ class DbfWriter(_WriterBase):
             self.last_updated = last_updated
             self.fields: list[Field] = []
             self.recNum = 0
-            self._header(require_fields=False)  # No fields needed for now.
+            self.write_header(require_fields=False)  # No fields needed for now.
             return
 
         if self.file_size_B < 0:
@@ -5310,7 +5310,7 @@ class DbfWriter(_WriterBase):
         # + 1 for deletion flag.
         return sum(field.size for field in self.fields) + 1
 
-    def _header(self, require_fields: bool | None = None) -> None:
+    def write_header(self, require_fields: bool | None = None) -> None:
         """Writes the dbf header and field descriptors."""
         if require_fields is None:
             require_fields = self.require_fields
@@ -5364,7 +5364,7 @@ class DbfWriter(_WriterBase):
         if self.recNum == 0:
             # Ensure header is written, even if there are no records,
             # so the EOF byte is still written in the correct place.
-            self._header()
+            self.write_header()
 
         # EOF byte (0x1a from dbf spec https://en.wikipedia.org/wiki/.dbf#File_format_of_Level_5_DOS_dBASE)
         self.file.seek(0, 2)
@@ -5438,7 +5438,7 @@ class DbfWriter(_WriterBase):
             # first records, so all fields should be set
             # allowing us to write the dbf header
             # cannot change the fields after this point
-            self._header()
+            self.write_header()
         # first byte of the record is deletion flag
         # (b" " for not deleted, b"*" for deleted).
         deletion_flag = b"*" if set_deletion_flag else b" "
@@ -5708,7 +5708,7 @@ class ShpWriter(_WriterBase):
             self.set_bbox_zbox_and_mbox()
             self._num_bytes_written: int = 100
 
-            self._header()
+            self.write_header()
 
             return
 
@@ -5755,7 +5755,7 @@ class ShpWriter(_WriterBase):
         self._zbox = zbox
         self._mbox = mbox
 
-    def _header(self) -> None:
+    def write_header(self) -> None:
         declared_size_B = self._num_bytes_written
         self.file.seek(0, 2)
         actual_size_B = self.file.tell()
@@ -5999,6 +5999,10 @@ def _new_replacement_file_obj(
     return io.BytesIO(), None
 
 
+def first_item(t: tuple[int, *Any]) -> int:
+    return t[0]
+
+
 class ShpEditor(_HasExitStack):
     _ctx = _ReadWriteableFileCtx(ext=".shp")
 
@@ -6141,10 +6145,53 @@ class ShpEditor(_HasExitStack):
             if s.shapeType in PointZ_shapeTypes | _HasZ_shapeTypes:
                 self.shp_writer.update_file_zbox(cast(_HasZ | PointZ, s))
 
+    def _yield_shapes_with_modifications(
+        self,
+        insertions: Iterable[tuple[int, Shape | Iterable[Shape]]] = (),
+        *,
+        deletions: Container[int] = (),
+    ) -> Iterator[Shape]:
+        indexed_shapes_it = enumerate(self.shp_reader.iterShapes())
+
+        last = 0
+        for insert_at, new_shapes in sorted(insertions, key=first_item):
+            for i, existing_shape in itertools.islice(
+                indexed_shapes_it, insert_at - last
+            ):
+                if i in deletions or existing_shape is None:
+                    continue
+                yield existing_shape
+            last = insert_at
+
+            if isinstance(new_shapes, Shape):
+                new_shapes = [new_shapes]
+            yield from new_shapes
+        #
+        for i, remaining_shape in indexed_shapes_it:
+            if i in deletions or remaining_shape is None:
+                continue
+            yield remaining_shape
+
+    def _copy_shapes_with_modifications_to(
+        self,
+        file: ReadWriteSeekableBinStream,
+        insertions: Iterable[tuple[int, Shape | Iterable[Shape]]] = (),
+        *,
+        deletions: Container[int] = (),
+    ) -> None:
+
+        self.shp_writer.write_header()
+
+        with ShpWriter(file, strict=self.strict) as shp_writer:
+            for shape in self._yield_shapes_with_modifications(
+                insertions=insertions, deletions=deletions
+            ):
+                shp_writer.shape(shape)
+
     def _replace_file_obj_with_updated_copy(
         self,
-        *,
         insertions: Iterable[tuple[int, Shape | Iterable[Shape]]] = (),
+        *,
         deletions: Container[int] = (),
         tmp_dir: Path | None = None,
         _force_replace_file_obj: bool = False,
@@ -6154,28 +6201,9 @@ class ShpEditor(_HasExitStack):
             self.file, tmp_dir, _force_replace_file_obj=_force_replace_file_obj
         )
 
-        indexed_shapes_it = enumerate(self.shp_reader.iterShapes())
-
-        self.shp_writer.close()
-
-        with ShpWriter(new_file, strict=self.strict) as shp_writer:
-            last = 0
-            for insert_at, new_shapes in insertions:
-                for i, shape in itertools.islice(indexed_shapes_it, insert_at - last):
-                    if i in deletions or shape is None:
-                        continue
-                    shp_writer.shape(shape)
-                last = insert_at
-                #
-                if isinstance(new_shapes, Shape):
-                    new_shapes = [new_shapes]
-                for new_shape in new_shapes:
-                    shp_writer.shape(new_shape)
-            #
-            for i, shape in indexed_shapes_it:
-                if i in deletions or shape is None:
-                    continue
-                shp_writer.shape(shape)
+        self._copy_shapes_with_modifications_to(
+            new_file, insertions=insertions, deletions=deletions
+        )
 
         self.exit_stack.close()
 
@@ -6195,16 +6223,23 @@ class ShpEditor(_HasExitStack):
 
     def update(
         self,
-        *,
         insertions: Iterable[tuple[int, Shape | Iterable[Shape]]] = (),
+        *,
         deletions: Container[int] = (),
     ) -> None:
         self._replace_file_obj_with_updated_copy(
             insertions=insertions, deletions=deletions
         )
 
-    def overwrite(self, replacements: Iterable[tuple[int, Iterable[Shape]]]) -> None:
-        new_indexed_shapes = {i: list(shapes) for i, shapes in replacements}
+    def overwrite(
+        self, replacements: Iterable[tuple[int, Shape | Iterable[Shape]]]
+    ) -> None:
+        new_indexed_shapes = collections.defaultdict(list)
+        for i, shapes in replacements:
+            if isinstance(shapes, Shape):
+                new_indexed_shapes[i].append(shapes)
+            else:
+                new_indexed_shapes[i].extend(shapes)
         all_new_same_size_as_old = True
         for i, shapes in new_indexed_shapes.items():
             if len(shapes) != 1:
@@ -6285,7 +6320,7 @@ class ShxWriter(_WriterBase):
         offset_16bw, length_16bw = offset // 2, length // 2
         f.write(pack(">2i", offset_16bw, length_16bw))
 
-    def _header(self) -> None:
+    def write_header(self) -> None:
         # 100 B were already reserved for the header, with any recs written
         # afterwards, so check file size now when it's already at EOF
         self.file.seek(0, 2)
