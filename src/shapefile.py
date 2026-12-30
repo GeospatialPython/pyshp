@@ -5967,6 +5967,35 @@ class ShpWriter(_WriterBase):
         return content_length
 
 
+def _new_replacement_file_obj(
+    file: ReadWriteSeekableBinStream,
+    tmp_dir: Path | None = None,
+    _force_replace_file_obj: bool = False,
+) -> tuple[_TemporaryFileWrapper[bytes], Path] | tuple[io.BytesIO, None]:
+    file_name = getattr(file, "name", "")
+    path: Path | None = Path(file_name) if file_name else None
+
+    if path is not None and path.is_file():
+        dir_ = path.parent if tmp_dir is None else tmp_dir
+        return NamedTemporaryFile(
+            delete=False, prefix=f"{file_name}_", suffix=".shp", dir=dir_
+        ), path
+
+    if _force_replace_file_obj:
+        logger.warning(
+            f"Got {_force_replace_file_obj=} in _replace_file_obj_with_updated_copy"
+        )
+    elif not isinstance(file, io.BytesIO):
+        raise NotImplementedError(
+            "_replace_file_obj_with_updated_copy replaces the reference to the current file object. "
+            "Only normal files on disk and io.BytesIO are supported "
+            "(as it makes no difference if those file objects are replaced with copies) "
+            f"not: {type(file)} ({file=}). "
+        )
+
+    return io.BytesIO(), None
+
+
 class ShpEditor(_HasExitStack):
     _ctx = _ReadWriteableFileCtx(ext=".shp")
 
@@ -6109,47 +6138,91 @@ class ShpEditor(_HasExitStack):
             if s.shapeType in PointZ_shapeTypes | _HasZ_shapeTypes:
                 self.shp_writer.update_file_zbox(cast(_HasZ | PointZ, s))
 
-    def _copy_into_new_file_obj(
+    def _replace_file_obj_with_updated_copy(
         self,
-        insertions: Iterable[tuple[int, Iterable[Shape]]],
-        deletions: Container[int],
+        *,
+        insertions: Iterable[tuple[int, Shape | Iterable[Shape]]] = (),
+        deletions: Container[int] = (),
+        tmp_dir: Path | None = None,
+        _force_replace_file_obj: bool = False,
     ) -> None:
-        file_name = getattr(self.file, "name", "")
-        path: Path | None = Path(file_name) if file_name else None
-        new_file = (
-            io.BytesIO()
-            if path is None
-            else NamedTemporaryFile(mode="w+b", delete=False)
+
+        new_file, path = _new_replacement_file_obj(
+            self.file, tmp_dir, _force_replace_file_obj
         )
 
-        indexed_shapes_it = (
-            s
-            for i, s in enumerate(self.shp_reader.iterShapes())
-            if i not in deletions
-            if s is not None
-        )
+        indexed_shapes_it = enumerate(self.shp_reader.iterShapes())
+
         self.shp_writer.close()
-        self.exit_stack.close()
+
         with ShpWriter(new_file, strict=self.strict) as shp_writer:
-            for insert_before_index, new_shapes in insertions:
-                for shape in itertools.islice(indexed_shapes_it, insert_before_index):
+            last = 0
+            for insert_at, new_shapes in insertions:
+                for i, shape in itertools.islice(indexed_shapes_it, insert_at - last):
+                    if i in deletions or shape is None:
+                        continue
                     shp_writer.shape(shape)
+                last = insert_at
                 #
+                if isinstance(new_shapes, Shape):
+                    new_shapes = [new_shapes]
                 for new_shape in new_shapes:
-                    shp_writer.shape(shape)
+                    shp_writer.shape(new_shape)
             #
-            for shape in indexed_shapes_it:
+            for i, shape in indexed_shapes_it:
+                if i in deletions or shape is None:
+                    continue
                 shp_writer.shape(shape)
+
+        self.exit_stack.close()
 
         if isinstance(new_file, io.BytesIO):
             self._setup(new_file)
             return
         path = cast(Path, path)
-        shutil.move(new_file.file.name, path)
         new_file.close()
-        os.unlink(new_file.file.name)
-        self.exit_stack.close()
+        shutil.move(new_file.file.name, path)
         self._setup(path)
+
+    def insert(self, index: int, shapes: Shape | Iterable[Shape]) -> None:
+        self._replace_file_obj_with_updated_copy(insertions=[(index, shapes)])
+
+    def delete(self, indices: Container[int]) -> None:
+        self._replace_file_obj_with_updated_copy(deletions=indices)
+
+    def update(
+        self,
+        *,
+        insertions: Iterable[tuple[int, Shape | Iterable[Shape]]] = (),
+        deletions: Container[int] = (),
+    ) -> None:
+        self._replace_file_obj_with_updated_copy(
+            insertions=insertions, deletions=deletions
+        )
+
+    def overwrite(self, replacements: Iterable[tuple[int, Iterable[Shape]]]) -> None:
+        new_indexed_shapes = {i: list(shapes) for i, shapes in replacements}
+        all_new_same_size_as_old = True
+        for i, shapes in new_indexed_shapes.items():
+            if len(shapes) != 1:
+                all_new_same_size_as_old = False
+                break
+            shape = shapes[0]
+            shape_header = self.shp_reader.shape_header(i)
+            if shape_header is None or shape_header.length_B != shape.content_length_B:
+                all_new_same_size_as_old = False
+                break
+
+        if all_new_same_size_as_old:
+            for i, shapes in new_indexed_shapes.items():
+                shape = shapes[0]
+                self.overwrite_same_sized_shape(shape, i)
+            return
+
+        self._replace_file_obj_with_updated_copy(
+            insertions=new_indexed_shapes.items(),
+            deletions=new_indexed_shapes,
+        )
 
 
 class ShxWriter(_WriterBase):
