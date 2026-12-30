@@ -693,7 +693,7 @@ def code_shapes_insertions_and_deletions(
 def expected_shapes_scrambled_and_indices(
     draw: Any,
 ) -> tuple[int, list[ShapeT], list[ShapeT], list[int]]:
-    code, expected, indices_of_scrambled = draw(code_shapes_and_indices)
+    code, expected, indices_of_scrambled = draw(code_shapes_and_indices())
     scrambled = list(expected)
     point_strat: SearchStrategy[Any]
     if code in shp._HasZ_shapeTypes | shp.PointZ_shapeTypes:
@@ -966,8 +966,33 @@ def test_shp_editor_copy_shapes_with_modifications_to(
         )
 
     with shp.ShpReader(shp=new_stream, strict=True) as r:
-        _assert_actual_matches_expected_shapes(r.shapes(), expected, code)
-        # _assert_reader_matches_expected_shapes(r, code, expected)
+        _assert_reader_matches_expected_shapes(r, code, expected)
+
+
+@pytest.mark.hypothesis
+@given(code_shapes_insertions_and_deletions=code_shapes_insertions_and_deletions())
+def test_shp_editor_replace_file_obj_with_updated_copy(
+    code_shapes_insertions_and_deletions: tuple[
+        int, list[ShapeT], list[tuple[int, list[ShapeT]]], set[int]
+    ],
+) -> None:
+
+    code, original_shapes, insertions, deletions = code_shapes_insertions_and_deletions
+
+    expected = _calculate_expected(original_shapes, insertions, deletions)
+
+    original_stream = io.BytesIO()
+
+    with shp.ShpWriter(shp=original_stream, strict=True) as w:
+        for shape in original_shapes:
+            w.shape(shape)
+
+    with shp.ShpEditor(shp=original_stream, strict=True) as e:
+        e._replace_file_obj_with_updated_copy(
+            insertions=insertions, deletions=deletions
+        )
+
+        _assert_reader_matches_expected_shapes(e.shp_reader, code, expected)
 
 
 @pytest.mark.hypothesis
