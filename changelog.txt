@@ -1,4 +1,13 @@
-VERSION 3.2.1.dev
+VERSION 3.2.1
+2026-12-30
+	* New ShpEditor class.  Supports in-place appending (normal shape writing), truncation, and
+ overwriting of identically sized shapes for all file objects.  For io.BytesIO and files
+ on disk, also supports shape insertion, deletion, and overwriting with shapes of any size.
+	* ShpReader can be notified when out of date, and its headers_cache cleared and re-read if
+ the .shp file changes.
+	* Support for Python 3.10 dropped (to use Self and *'d types from Python 3.11).
+2026-12-23
+	* Readers now support .shz as well as .zip archives (@chainyo).
 2026-12-19
 	* Polylines, Polygons, now make visible lines, lines_2D and lines_3D generators.
 	* Some bugs in Shapefile._from_geojson fixed.  It now processes the test GeoJSON data.

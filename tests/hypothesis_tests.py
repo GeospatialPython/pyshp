@@ -661,6 +661,32 @@ def code_shapes_and_indices(draw: Any) -> tuple[int, list[ShapeT], list[int]]:
     return code, shapes, draw(indices(seq_length=N))
 
 
+def insertions_st(
+    N: int, shape_strat: Any
+) -> SearchStrategy[tuple[int, list[ShapeT] | ShapeT]]:
+    return tuples(
+        integers(min_value=0, max_value=N - 1),
+        one_of(
+            null_shapes,
+            shape_strat,
+            lists(one_of(null_shapes, shape_strat)),
+        ),
+    )
+
+
+@composite
+def code_shapes_and_insertion(
+    draw: Any,
+) -> tuple[int, list[ShapeT], tuple[int, list[ShapeT] | ShapeT]]:
+
+    code, shapes = draw(codes_and_shapes)
+    if not shapes:
+        reject()
+    _name, shape_strat = shape_codes_names_and_strategies[code]
+    insertion = draw(insertions_st(len(shapes), shape_strat))
+    return code, shapes, insertion
+
+
 @composite
 def code_shapes_insertions_and_deletions(
     draw: Any,
@@ -674,19 +700,24 @@ def code_shapes_insertions_and_deletions(
             set(deletions),
         )  # could support this, but might as well append
     _name, shape_strat = shape_codes_names_and_strategies[code]
-    insertions = draw(
-        lists(
-            tuples(
-                integers(min_value=0, max_value=len(shapes) - 1),
-                one_of(
-                    null_shapes,
-                    shape_strat,
-                    lists(one_of(null_shapes, shape_strat)),
-                ),
-            )
-        )
-    )
+    insertions = draw(lists(insertions_st(len(shapes), shape_strat)))
     return code, shapes, insertions, set(deletions)
+
+
+@composite
+def expected_shapes_indices_replacements_and_originals(
+    draw: Any,
+) -> tuple[int, list[ShapeT], list[int], list[ShapeT], list[ShapeT]]:
+    code, originals, indices = draw(code_shapes_and_indices())
+    expected = list(originals)
+    replacements = []
+    _name, shape_strat = shape_codes_names_and_strategies[code]
+    for i in indices:
+        shape = draw(one_of(null_shapes, shape_strat))
+        expected[i] = shape
+        replacements.append(shape)
+
+    return code, expected, indices, replacements, originals
 
 
 @composite
@@ -971,7 +1002,7 @@ def test_shp_editor_copy_shapes_with_modifications_to(
 
 @pytest.mark.hypothesis
 @given(code_shapes_insertions_and_deletions=code_shapes_insertions_and_deletions())
-def test_shp_editor_replace_file_obj_with_updated_copy(
+def test_shp_editor_update(
     code_shapes_insertions_and_deletions: tuple[
         int, list[ShapeT], list[tuple[int, list[ShapeT]]], set[int]
     ],
@@ -988,9 +1019,98 @@ def test_shp_editor_replace_file_obj_with_updated_copy(
             w.shape(shape)
 
     with shp.ShpEditor(shp=original_stream, strict=True) as e:
-        e._replace_file_obj_with_updated_copy(
-            insertions=insertions, deletions=deletions
-        )
+        e.update(insertions=insertions, deletions=deletions)
+
+        _assert_reader_matches_expected_shapes(e.shp_reader, code, expected)
+
+
+@pytest.mark.hypothesis
+@given(code_shapes_and_indices=code_shapes_and_indices())
+def test_shp_editor_delete(
+    code_shapes_and_indices: tuple[int, list[ShapeT], set[int]],
+) -> None:
+
+    code, original_shapes, deletions = code_shapes_and_indices
+
+    expected = (s for i, s in enumerate(original_shapes) if i not in deletions)
+
+    original_stream = io.BytesIO()
+
+    with shp.ShpWriter(shp=original_stream, strict=True) as w:
+        for shape in original_shapes:
+            w.shape(shape)
+
+    with shp.ShpEditor(shp=original_stream, strict=True) as e:
+        e.delete(indices=deletions)
+
+        _assert_reader_matches_expected_shapes(e.shp_reader, code, expected)
+
+
+@pytest.mark.hypothesis
+@given(code_shapes_and_insertion=code_shapes_and_insertion())
+def test_shp_editor_insert(
+    code_shapes_and_insertion: tuple[int, list[ShapeT], tuple[int, list[ShapeT]]],
+) -> None:
+
+    code, original_shapes, insertion = code_shapes_and_insertion
+
+    expected = list(_calculate_expected(original_shapes, [insertion], set()))
+
+    original_stream = io.BytesIO()
+
+    with shp.ShpWriter(shp=original_stream, strict=True) as w:
+        for shape in original_shapes:
+            w.shape(shape)
+
+    with shp.ShpEditor(shp=original_stream, strict=True) as e:
+        i, shapes = insertion
+        e.insert(index=i, shapes=shapes)
+
+        _assert_reader_matches_expected_shapes(e.shp_reader, code, expected)
+
+
+@pytest.mark.hypothesis
+@given(
+    expected_shapes_indices_replacements_and_originals=expected_shapes_indices_replacements_and_originals()
+)
+def test_shp_editor_overwrite(
+    expected_shapes_indices_replacements_and_originals: tuple[
+        int, list[ShapeT], list[int], list[ShapeT], list[ShapeT]
+    ],
+) -> None:
+
+    code, expected, indices, replacements, originals = (
+        expected_shapes_indices_replacements_and_originals
+    )
+
+    stream = io.BytesIO()
+
+    with shp.ShpWriter(shp=stream, strict=True) as w:
+        for shape in originals:
+            w.shape(shape)
+
+    with shp.ShpEditor(shp=stream, strict=True) as e:
+        e.overwrite(replacements=zip(indices, replacements))
+
+        _assert_reader_matches_expected_shapes(e.shp_reader, code, expected)
+
+
+@pytest.mark.hypothesis
+@given(expected_shapes_scrambled_and_indices=expected_shapes_scrambled_and_indices())
+def test_shp_editor_overwrite_fast_shapes_same_size(
+    expected_shapes_scrambled_and_indices: tuple[
+        int, list[ShapeT], list[ShapeT], list[int]
+    ],
+) -> None:
+    code, expected, scrambled, overwrite_indices = expected_shapes_scrambled_and_indices
+
+    stream = io.BytesIO()
+
+    with shp.ShpEditor(shp=stream, strict=True) as e:
+        for shape in scrambled:
+            e.append_shape(shape)
+
+        e.overwrite(replacements=((i, expected[i]) for i in overwrite_indices))
 
         _assert_reader_matches_expected_shapes(e.shp_reader, code, expected)
 
